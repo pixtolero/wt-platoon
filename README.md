@@ -7,6 +7,7 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - Squadron Battles season schedule
 - Optional StatShark summary
 - CSV export (to your home directory)
+- History: arrivals, departures and rating curves
 
 ## Requirements
 

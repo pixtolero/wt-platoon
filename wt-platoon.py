@@ -269,6 +269,93 @@ def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
     return True
 
 
+def load_history(tag: str, path: Path = HISTORY_DB) -> list[tuple]:
+    """[(date, {member name: personal rating}), ...], oldest first."""
+    if not path.exists():
+        return []
+    days: dict[str, dict] = {}
+    with closing(sqlite3.connect(path)) as db:
+        rows = db.execute(
+            "SELECT s.day, m.name, m.personal_rating FROM snapshots s "
+            "JOIN member_stats m ON m.snapshot_id = s.id "
+            "WHERE s.tag = ? ORDER BY s.day", (tag.lower(),)
+        )
+        for day, name, rating in rows:
+            days.setdefault(day, {})[name] = rating
+    return [(dt.date.fromisoformat(d), members) for d, members in days.items()]
+
+
+def roster_changes(history: list[tuple]) -> list[tuple]:
+    """[(date, joined names, left names), ...], newest first."""
+    changes = []
+    for (_, before), (day, after) in zip(history, history[1:]):
+        joined = sorted(after.keys() - before.keys(), key=str.lower)
+        left = sorted(before.keys() - after.keys(), key=str.lower)
+        if joined or left:
+            changes.append((day, joined, left))
+    return changes[::-1]
+
+
+def average_rating(members: dict):
+    ratings = [r for r in members.values() if r]
+    return sum(ratings) / len(ratings) if ratings else None
+
+
+def draw_line_chart(cr, width, height, points):
+    """Line chart of [(date, value or None), ...]; None leaves a gap."""
+    values = [v for _, v in points if v is not None]
+    cr.set_font_size(11)
+    cr.set_source_rgba(0.55, 0.55, 0.55, 1.0)
+    if not values:
+        cr.move_to(12, height / 2)
+        cr.show_text("No data yet")
+        return
+    left, right, top, bottom = 56, 16, 16, 28
+    low, high = min(values), max(values)
+    if low == high:
+        low, high = low - 1, high + 1
+    first, last = points[0][0], points[-1][0]
+    span = (last - first).days
+
+    def xy(day, value):
+        fx = (day - first).days / span if span else 0.5
+        return (left + fx * (width - left - right),
+                top + (high - value) / (high - low) * (height - top - bottom))
+
+    cr.set_line_width(1.0)
+    for value in (low, (low + high) / 2, high):
+        y = xy(first, value)[1]
+        cr.set_source_rgba(0.55, 0.55, 0.55, 0.3)
+        cr.move_to(left, y)
+        cr.line_to(width - right, y)
+        cr.stroke()
+        cr.set_source_rgba(0.55, 0.55, 0.55, 1.0)
+        cr.move_to(6, y + 4)
+        cr.show_text(f"{value:,.0f}")
+    cr.move_to(left, height - 8)
+    cr.show_text(fmt_day_month_abbr(first))
+    if span:
+        label = fmt_day_month_abbr(last)
+        cr.move_to(width - right - cr.text_extents(label)[2], height - 8)
+        cr.show_text(label)
+
+    cr.set_source_rgba(0.43, 0.29, 1.0, 1.0)
+    cr.set_line_width(2.0)
+    drawing = False
+    for day, value in points:
+        if value is None:
+            drawing = False
+            continue
+        (cr.line_to if drawing else cr.move_to)(*xy(day, value))
+        drawing = True
+    cr.stroke()
+    for day, value in points:
+        if value is not None:
+            cr.new_sub_path()
+            cr.arc(*xy(day, value), 3, 0, 6.2832)
+    cr.fill()
+
+
 # --------------------------------------------------------------------------- #
 # warthunder.com scraping                                                     #
 # --------------------------------------------------------------------------- #
@@ -1042,6 +1129,57 @@ class MainWindow(Adw.ApplicationWindow):
         sre_page.append(sre_clamp)
         sre_scroll = Gtk.ScrolledWindow(child=sre_page, vexpand=True)
 
+        # --- history page ---------------------------------------------------- #
+        self.history = []
+        history_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+
+        def heading(text):
+            label = Gtk.Label(label=text, xalign=0.0)
+            label.set_css_classes(["heading"])
+            history_inner.append(label)
+
+        def chart(points_getter):
+            area = Gtk.DrawingArea()
+            area.set_content_height(180)
+            area.set_draw_func(
+                lambda _a, cr, w, h: draw_line_chart(cr, w, h, points_getter())
+            )
+            card = Adw.Bin(child=area)
+            card.set_css_classes(["card"])
+            history_inner.append(card)
+            return area
+
+        self.history_note = Gtk.Label(xalign=0.0, wrap=True)
+        self.history_note.set_css_classes(["dim-label", "caption"])
+        history_inner.append(self.history_note)
+        heading("Arrivals and departures")
+        self.changes_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.changes_list.set_css_classes(["boxed-list"])
+        history_inner.append(self.changes_list)
+        heading("Average personal rating")
+        self.avg_chart = chart(lambda: [
+            (d, average_rating(m)) for d, m in self._season_history()])
+        heading("Members")
+        self.count_chart = chart(lambda: [
+            (d, len(m)) for d, m in self._season_history()])
+        heading("Rating of one member")
+        self.member_pick = Gtk.DropDown.new_from_strings([])
+        self.member_pick.set_expression(
+            Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        self.member_pick.set_enable_search(True)
+        history_inner.append(self.member_pick)
+        self.member_chart = chart(self._member_points)
+        self.member_pick.connect(
+            "notify::selected", lambda *_: self.member_chart.queue_draw())
+
+        history_page = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            margin_top=18, margin_bottom=24, margin_start=12, margin_end=12,
+        )
+        history_page.append(
+            Adw.Clamp(child=history_inner, tightening_threshold=640))
+        history_scroll = Gtk.ScrolledWindow(child=history_page, vexpand=True)
+
         self.view_stack.add_titled_with_icon(
             members_scroll, "members", "Members",
             icon_name="system-users-symbolic",
@@ -1053,6 +1191,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.view_stack.add_titled_with_icon(
             sre_scroll, "sre", "SRE",
             icon_name="x-office-calendar-symbolic",
+        )
+
+        self.view_stack.add_titled_with_icon(
+            history_scroll, "history", "History",
+            icon_name="document-open-recent-symbolic",
         )
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -1220,6 +1363,7 @@ class MainWindow(Adw.ApplicationWindow):
         except (OSError, sqlite3.Error) as exc:
             print(f"Could not save history: {exc}")
             note = " Could not save history."
+        self.render_history()
         self.show_toast(f"Loaded {len(data['members'])} members.{note}")
         return GLib.SOURCE_REMOVE
 
@@ -1231,6 +1375,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_schedule(self, sched: dict):
         self.schedule = sched
         self.render_schedule()
+        self.render_history()  # curves are limited to the current season
         return GLib.SOURCE_REMOVE
 
     def _on_schedule_error(self, message: str):
@@ -1573,6 +1718,66 @@ class MainWindow(Adw.ApplicationWindow):
         tw = cr.text_extents(caption)[2]
         cr.move_to((width - tw) / 2, height - 6)
         cr.show_text(caption)
+
+    # ---- history ----------------------------------------------------------- #
+
+    def _season_history(self) -> list[tuple]:
+        """Snapshots of the current season (all of them if it is unknown),
+        because ratings restart each season."""
+        if not self.schedule:
+            return self.history
+        start = self.schedule["season_start"]
+        end = self.schedule["season_end"]
+        return [(d, m) for d, m in self.history if start <= d <= end]
+
+    def _member_points(self) -> list[tuple]:
+        item = self.member_pick.get_selected_item()
+        if item is None:
+            return []
+        name = item.get_string()
+        return [(d, m.get(name)) for d, m in self._season_history()]
+
+    def render_history(self):
+        if not self.data:
+            return
+        try:
+            self.history = load_history(self.data["tag"])
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.history = []
+            self.history_note.set_text(f"Could not read history: {exc}")
+        else:
+            scope = "current season" if self.schedule else "all records"
+            self.history_note.set_text(
+                f"{len(self.history)} day(s) recorded · curves show the {scope}"
+            )
+
+        child = self.changes_list.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.changes_list.remove(child)
+            child = nxt
+        changes = roster_changes(self.history)
+        for day, joined, left in changes[:30]:
+            parts = []
+            if joined:
+                parts.append("Joined: " + ", ".join(joined))
+            if left:
+                parts.append("Left: " + ", ".join(left))
+            self.changes_list.append(Adw.ActionRow(
+                use_markup=False, title=fmt_day(day), subtitle="\n".join(parts)))
+        if not changes:
+            self.changes_list.append(Adw.ActionRow(title=(
+                "No change recorded" if len(self.history) > 1
+                else "Needs at least two recorded days")))
+
+        names = sorted((m["name"] for m in self.data["members"]), key=str.lower)
+        item = self.member_pick.get_selected_item()
+        selected = item.get_string() if item else None
+        self.member_pick.set_model(Gtk.StringList.new(names))
+        if selected in names:
+            self.member_pick.set_selected(names.index(selected))
+        for area in (self.avg_chart, self.count_chart, self.member_chart):
+            area.queue_draw()
 
     # ---- SRE / season schedule --------------------------------------------- #
 
