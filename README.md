@@ -22,8 +22,6 @@ Arch / CachyOS:
     cd wt-platoon
     python wt-platoon.py
 
-On Arch you can also build a package: `cd packaging && makepkg -si`.
-
 ## Data and privacy
 
 The app reads public pages on warthunder.com, forum.warthunder.com and, if you
