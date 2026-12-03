@@ -85,3 +85,16 @@ def test_csv_neutralises_formulas(tmp_path):
               "sqb_rating": None, "joined": "01.02.2026"}
     write_csv(tmp_path / "m.csv", [member])
     assert "'=1+1" in (tmp_path / "m.csv").read_text()
+
+
+@pytest.mark.parametrize("count", [
+    "<div>Number of players: 1</div>",
+    "<div><span>Number of players:</span> <b>1</b></div>",
+])
+def test_squadron_description(count):
+    table = "<table><tr>" + "".join(f"<td>{c}</td>" for c in ROW) + "</tr></table>"
+    html = (count + "<p>We play SQB.<br>Mic required.</p>"
+            "<div>Date of creation: 01.01.2020</div>" + table)
+    assert parse_squadron(html, "TAG")["description"] == "We play SQB.\nMic required."
+    # without an end marker, nothing is guessed
+    assert parse_squadron(count + "<p>x</p>" + table, "TAG")["description"] == ""

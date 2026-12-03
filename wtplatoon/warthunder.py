@@ -12,6 +12,9 @@ from .http import UA
 from .utils import _to_int
 
 log = logging.getLogger(__name__)
+DESCRIPTION_END_RE = re.compile(
+    r"(?i)(date of creation|clan stat|squadron rating|personal clan)"
+)
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
 DATE_RE = re.compile(r"\d{2}\.\d{2}\.\d{4}")
 RANKS = ["Commander", "Deputy", "Officer", "Sergeant", "Private"]
@@ -122,6 +125,33 @@ def fetch_squadron(tag: str) -> dict:
         ) from exc
 
 
+def _parse_description(soup: BeautifulSoup) -> str:
+    """Squadron description, one line per text block ("" if not found).
+
+    Tries the known containers first, then takes the text found between the
+    player count and the creation date / statistics, whatever the markup.
+    """
+    node = soup.select_one(".clan-info-description, .squadron-info__description")
+    if node:
+        return node.get_text("\n", strip=True)
+
+    lines = list(soup.stripped_strings)
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.startswith("Number of players")),
+        None,
+    )
+    if start is None:
+        return ""
+    # the count may sit in its own text node, right after the label
+    start += 1
+    if start < len(lines) and lines[start].isdigit():
+        start += 1
+    for end in range(start, len(lines)):
+        if DESCRIPTION_END_RE.match(lines[end]):
+            return "\n".join(lines[start:end])
+    return ""  # no known end marker: better nothing than the whole page
+
+
 def parse_squadron(html: str, tag: str) -> dict:
     """Parse a claninfo page. Raises ValueError if no member is found."""
     soup = BeautifulSoup(html, "html.parser")
@@ -134,13 +164,12 @@ def parse_squadron(html: str, tag: str) -> dict:
     pm = re.search(r"Number of players:\s*(\d+)", page_text)
     m = re.search(r"\[=[^\]]+\]=\s*\S+", page_text)
     h1 = soup.select_one("h1")
-    desc = soup.select_one(".clan-info-description, .squadron-info__description")
 
     return {
         "tag": tag,
         "name": (m.group(0) if m else (h1.get_text(" ", strip=True) if h1 else "")),
         "members_count": int(pm.group(1)) if pm else len(members),
-        "description": desc.get_text(" ", strip=True) if desc else "",
+        "description": _parse_description(soup),
         "members": members,
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
