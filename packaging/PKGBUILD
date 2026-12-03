@@ -1,0 +1,32 @@
+# Maintainer: pixtolero <pixtolero@pm.me>
+pkgname=wt-platoon-git
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="War Thunder squadron manager (GTK 4 / libadwaita)"
+arch=('any')
+url="https://github.com/pixtolero/wt-platoon"
+license=('MIT')
+depends=('python' 'python-gobject' 'python-cairo' 'gtk4' 'libadwaita'
+         'python-requests' 'python-beautifulsoup4')
+makedepends=('git' 'python-build' 'python-installer' 'python-setuptools' 'python-wheel')
+provides=('wt-platoon')
+conflicts=('wt-platoon')
+source=("git+$url.git")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd wt-platoon
+  printf '0.1.0.r%s.g%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd wt-platoon
+  python -m build --wheel --no-isolation
+}
+
+package() {
+  cd wt-platoon
+  python -m installer --destdir="$pkgdir" dist/*.whl
+  install -Dm644 data/*.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 LICENSE -t "$pkgdir/usr/share/licenses/$pkgname"
+}
