@@ -67,6 +67,9 @@ JUNK_LINE_RE = re.compile(
     r"(?i)(squadron rating|personal clan|date of entry|clan stat|leaderboard"
     r"|number of players|\(rb\)|^n/a$)"
 )
+DESCRIPTION_END_RE = re.compile(
+    r"(?i)(date of creation|clan stat|squadron rating|personal clan)"
+)
 MAX_RATING = 4000  # personal clan rating display ceiling for progress bars
 
 # Locale-independent English month names — strftime('%B'/'%b') depends on
@@ -303,6 +306,33 @@ def _parse_text(soup: BeautifulSoup) -> list[dict]:
     return members
 
 
+def _parse_description(soup: BeautifulSoup) -> str:
+    """Squadron description, one line per text block ("" if not found).
+
+    Tries the known containers first, then takes the text found between the
+    player count and the creation date / statistics, whatever the markup.
+    """
+    node = soup.select_one(".clan-info-description, .squadron-info__description")
+    if node:
+        return node.get_text("\n", strip=True)
+
+    lines = list(soup.stripped_strings)
+    start = next(
+        (i for i, ln in enumerate(lines) if ln.startswith("Number of players")),
+        None,
+    )
+    if start is None:
+        return ""
+    # the count may sit in its own text node, right after the label
+    start += 1
+    if start < len(lines) and lines[start].isdigit():
+        start += 1
+    for end in range(start, len(lines)):
+        if DESCRIPTION_END_RE.match(lines[end]):
+            return "\n".join(lines[start:end])
+    return ""  # no known end marker: better nothing than the whole page
+
+
 def fetch_squadron(tag: str) -> dict:
     """Fetch and parse the public claninfo page for a squadron tag."""
     url = f"https://warthunder.com/en/community/claninfo/{quote(tag)}"
@@ -326,13 +356,12 @@ def fetch_squadron(tag: str) -> dict:
     pm = re.search(r"Number of players:\s*(\d+)", page_text)
     m = re.search(r"\[=[^\]]+\]=\s*\S+", page_text)
     h1 = soup.select_one("h1")
-    desc = soup.select_one(".clan-info-description, .squadron-info__description")
 
     return {
         "tag": tag,
         "name": (m.group(0) if m else (h1.get_text(" ", strip=True) if h1 else "")),
         "members_count": int(pm.group(1)) if pm else len(members),
-        "description": desc.get_text(" ", strip=True) if desc else "",
+        "description": _parse_description(soup),
         "members": members,
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
