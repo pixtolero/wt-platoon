@@ -17,10 +17,12 @@ import datetime as dt
 import hashlib
 import json
 import re
+import sqlite3
 import threading
 import webbrowser
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from urllib.parse import quote
 from pathlib import Path
 
@@ -39,6 +41,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 CACHE_DIR = Path.home() / ".cache" / "wt-platoon"
 AVATAR_DIR = CACHE_DIR / "avatars"
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
+HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
 UA = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
@@ -212,6 +215,58 @@ def save_config(cfg: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# History (SQLite): one snapshot per squadron and per day                     #
+# --------------------------------------------------------------------------- #
+
+HISTORY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS snapshots (
+    id INTEGER PRIMARY KEY,
+    tag TEXT NOT NULL,
+    day TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    UNIQUE (tag, day)
+);
+CREATE TABLE IF NOT EXISTS member_stats (
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    rank TEXT NOT NULL,
+    personal_rating INTEGER,
+    activity INTEGER,
+    joined TEXT NOT NULL,
+    PRIMARY KEY (snapshot_id, name)
+);
+"""
+
+
+def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
+    """Store a fetched squadron, replacing an earlier one of the same day (UTC).
+
+    Returns False without writing if members are missing from the list, as a
+    partial page would later look like departures.
+    """
+    members = data["members"]
+    if len(members) < data["members_count"]:
+        return False
+    tag, day = data["tag"].lower(), data["fetched_at"][:10]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.executescript(HISTORY_SCHEMA)
+        with db:  # one transaction
+            db.execute("DELETE FROM snapshots WHERE tag = ? AND day = ?", (tag, day))
+            snapshot_id = db.execute(
+                "INSERT INTO snapshots (tag, day, fetched_at) VALUES (?, ?, ?)",
+                (tag, day, data["fetched_at"]),
+            ).lastrowid
+            db.executemany(
+                "INSERT OR REPLACE INTO member_stats VALUES (?, ?, ?, ?, ?, ?)",
+                [(snapshot_id, m["name"], m["rank"], m["personal_rating"],
+                  m["activity"], m["joined"]) for m in members],
+            )
+    return True
+
+
+# --------------------------------------------------------------------------- #
 # warthunder.com scraping                                                     #
 # --------------------------------------------------------------------------- #
 
@@ -228,7 +283,7 @@ def _parse_table(soup: BeautifulSoup) -> list[dict]:
     """Primary parser: real <tr>/<td> rows.
 
     Column layout (warthunder.com claninfo, EN):
-      [#, nickname, squadron rating, personal clan rating, rank, date of entry]
+      [#, nickname, personal clan rating, activity, rank, date of entry]
     """
     members = []
     for tr in soup.select("tr"):
@@ -248,8 +303,8 @@ def _parse_table(soup: BeautifulSoup) -> list[dict]:
         members.append({
             "name": name,
             "rank": cells[-2],
-            "sqb_rating": nums[0] if len(nums) >= 2 else None,
-            "personal_rating": nums[-1] if nums else None,
+            "personal_rating": nums[0] if nums else None,
+            "activity": nums[1] if len(nums) >= 2 else None,
             "joined": cells[-1],
         })
     return members
@@ -291,8 +346,8 @@ def _parse_text(soup: BeautifulSoup) -> list[dict]:
         members.append({
             "name": name,
             "rank": rank,
-            "sqb_rating": nums[0] if len(nums) >= 2 else None,
-            "personal_rating": nums[-1],
+            "personal_rating": nums[0],
+            "activity": nums[1] if len(nums) >= 2 else None,
             "joined": date,
         })
         expected_idx += 1
@@ -596,7 +651,7 @@ class WelcomeDialog(Adw.Dialog):
         super().__init__()
         self.app_window = app_window
         self.set_title("Welcome to WT-Platoon")
-        self.set_content(self._build_content())
+        self.set_child(self._build_content())
         self.set_follows_content_size(True)
 
     def _build_content(self) -> Gtk.Widget:
@@ -1080,7 +1135,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.render_members(self.search.get_text().lower())
         self.render_overview()
         self.view_stack.set_visible_child_name("members")
-        self.show_toast(f"Loaded {len(data['members'])} members.")
+        note = ""
+        try:
+            if not save_snapshot(data):
+                note = " Incomplete list: not saved to history."
+        except (OSError, sqlite3.Error) as exc:
+            print(f"Could not save history: {exc}")
+            note = " Could not save history."
+        self.show_toast(f"Loaded {len(data['members'])} members.{note}")
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str):
@@ -1130,12 +1192,12 @@ class MainWindow(Adw.ApplicationWindow):
         with out.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.writer(fh)
             writer.writerow(
-                ["name", "rank", "personal_rating", "sqb_rating", "joined"]
+                ["name", "rank", "personal_rating", "activity", "joined"]
             )
             for m in self.data["members"]:
                 writer.writerow([
                     m["name"], m["rank"],
-                    m["personal_rating"], m["sqb_rating"], m["joined"],
+                    m["personal_rating"], m["activity"], m["joined"],
                 ])
         self.show_toast(f"CSV exported: {out}")
 

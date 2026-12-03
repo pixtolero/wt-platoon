@@ -33,6 +33,9 @@ The app reads public pages on warthunder.com, forum.warthunder.com and, if you
 set a URL, statshark.net. With avatars enabled it requests one profile page per
 member. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
+Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
+(SQLite, one snapshot per day).
+
 Data comes from web pages that can change without notice.
 
 ## License
