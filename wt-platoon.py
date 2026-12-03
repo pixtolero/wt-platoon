@@ -198,6 +198,7 @@ def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500,
         "fetch_avatars": True, "statshark_url": "",
+        "discord_webhook": "",
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -209,6 +210,8 @@ def load_config() -> dict:
 def save_config(cfg: dict) -> None:
     try:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        CONFIG_FILE.touch(mode=0o600)
+        CONFIG_FILE.chmod(0o600)
         CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     except Exception:
         pass
@@ -601,6 +604,57 @@ def fetch_statshark(url: str) -> dict:
 
 
 # --------------------------------------------------------------------------- #
+# Discord webhook (manual send of the general squadron stats)                 #
+# --------------------------------------------------------------------------- #
+
+DISCORD_WEBHOOK_RE = re.compile(
+    r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+"
+)
+
+
+def build_discord_payload(data: dict) -> dict:
+    """General stats only: no member names are sent."""
+    members = data["members"]
+    ratings = [m["personal_rating"] for m in members
+               if m["personal_rating"] is not None]
+    active = sum(1 for r in ratings if r > 0)
+    average = sum(r for r in ratings if r > 0) / active if active else 0
+    ranks = "\n".join(
+        f"{rank}: {sum(1 for m in members if m['rank'] == rank)}" for rank in RANKS
+    )
+    fields = [
+        ("Members", str(data["members_count"])),
+        ("Active this season", str(active)),
+        ("Avg personal rating", f"{average:,.0f}"),
+        ("Best personal rating", f"{max(ratings, default=0):,}"),
+        ("Ranks", ranks),
+    ]
+    return {
+        "allowed_mentions": {"parse": []},  # web text must never ping anyone
+        "embeds": [{
+            "title": (data["name"] or data["tag"])[:256],
+            "color": 0x6D4AFF,
+            "fields": [{"name": n, "value": v, "inline": True} for n, v in fields],
+            "footer": {"text": "WT-Platoon"},
+            "timestamp": data["fetched_at"],
+        }],
+    }
+
+
+def send_discord(webhook: str, data: dict) -> None:
+    """Post the stats. Errors never contain the webhook URL (it is a secret)."""
+    if not DISCORD_WEBHOOK_RE.fullmatch(webhook):
+        raise ValueError("Invalid Discord webhook URL.")
+    try:
+        resp = requests.post(webhook, json=build_discord_payload(data),
+                             timeout=20, allow_redirects=False)
+    except requests.RequestException:
+        raise ValueError("Could not reach Discord.") from None
+    if not 200 <= resp.status_code < 300:
+        raise ValueError(f"Discord refused the message (HTTP {resp.status_code}).")
+
+
+# --------------------------------------------------------------------------- #
 # Avatars (best effort: one request per member, cached on disk)               #
 # --------------------------------------------------------------------------- #
 
@@ -760,21 +814,40 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.statshark_row.set_show_apply_button(True)
         statshark_group.add(self.statshark_row)
 
+        discord_group = Adw.PreferencesGroup(
+            title="Discord (optional)",
+            description=(
+                "Webhook URL of the channel that receives the squadron stats. "
+                "Keep it private. Nothing is sent until you choose "
+                "“Send stats to Discord” in the menu."
+            ),
+        )
+        self.discord_row = Adw.PasswordEntryRow(title="Webhook URL")
+        self.discord_row.set_text(app_window.cfg.get("discord_webhook", ""))
+        discord_group.add(self.discord_row)
+
         page.add(group)
         page.add(avatars_group)
         page.add(statshark_group)
+        page.add(discord_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
         self.avatars_row.connect("activated", self._on_apply)
         self.statshark_row.connect("apply", self._on_apply)
+        self.connect("close-request", self._on_close)
+
+    def _on_close(self, *args):
+        self._on_apply()  # keep what was typed but not validated
+        return False
 
     def _on_apply(self, *args):
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["fetch_avatars"] = self.avatars_row.get_active()
         self.app_window.cfg["statshark_url"] = self.statshark_row.get_text().strip()
+        self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         save_config(self.app_window.cfg)
 
 
@@ -823,6 +896,11 @@ class MainWindow(Adw.ApplicationWindow):
         )
         prefs_action = Gtk.Button(label="Preferences…")
         prefs_action.connect("clicked", lambda *_: self.open_settings())
+        discord_action = Gtk.Button(label="Send stats to Discord")
+        discord_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_send_discord())
+        )
+        prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
         popover.set_child(prefs_box)
         btn_prefs.set_popover(popover)
@@ -1181,6 +1259,27 @@ class MainWindow(Adw.ApplicationWindow):
     def on_search_changed(self, entry):
         if self.data:
             self.render_members(entry.get_text().lower())
+
+    def on_send_discord(self):
+        webhook = self.cfg.get("discord_webhook", "")
+        if not webhook:
+            self.show_toast("Add a Discord webhook URL in Preferences first.")
+            return
+        if not self.data:
+            self.show_toast("Nothing to send yet.")
+            return
+        threading.Thread(
+            target=self._discord_worker, args=(webhook, self.data), daemon=True
+        ).start()
+
+    def _discord_worker(self, webhook: str, data: dict):
+        try:
+            send_discord(webhook, data)
+            message = "Stats sent to Discord."
+        except ValueError as exc:
+            message = str(exc)
+        # returns None, so idle_add runs it only once
+        GLib.idle_add(self.show_toast, message)
 
     def on_export_csv(self, *args):
         if not self.data:

@@ -36,6 +36,9 @@ member. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-plato
 Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 
+If you set a Discord webhook, general stats (no member names) are posted only
+when you choose "Send stats to Discord". The URL is stored in the config file.
+
 Data comes from web pages that can change without notice.
 
 ## License
