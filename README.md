@@ -22,6 +22,11 @@ Arch / CachyOS:
     cd wt-platoon
     python wt-platoon.py
 
+## Install
+
+    ./install.sh              # for the current user
+    ./install.sh --uninstall
+
 ## Data and privacy
 
 The app reads public pages on warthunder.com, forum.warthunder.com and, if you

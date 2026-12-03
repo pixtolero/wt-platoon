@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=WT-Platoon
+Comment=War Thunder squadron manager
+Comment[fr]=Gestionnaire d'escadron War Thunder
+Exec=wt-platoon
+Icon=io.github.pixtolero.WTPlatoon
+Terminal=false
+Categories=Game;Utility;
+StartupWMClass=io.github.pixtolero.WTPlatoon
