@@ -369,6 +369,13 @@ def _to_int(text: str):
         return None
 
 
+def _normalize_rank(text: str) -> str:
+    """The site sometimes shows a raw translation key: "clan/sergeant"."""
+    if text.startswith("clan/"):
+        return text[len("clan/"):].capitalize()
+    return text
+
+
 def _parse_table(soup: BeautifulSoup) -> list[dict]:
     """Primary parser: real <tr>/<td> rows.
 
@@ -383,6 +390,7 @@ def _parse_table(soup: BeautifulSoup) -> list[dict]:
         cells = [td.get_text(" ", strip=True) for td in tds]
         if not cells[0].isdigit():
             continue
+        cells[-2] = _normalize_rank(cells[-2])
         if not DATE_RE.fullmatch(cells[-1]) or cells[-2] not in RANKS:
             continue
         link = tds[1].select_one('a[href*="userinfo"]')
@@ -403,7 +411,7 @@ def _parse_table(soup: BeautifulSoup) -> list[dict]:
 def _parse_text(soup: BeautifulSoup) -> list[dict]:
     """Fallback parser: markup-independent, walks stripped text tokens."""
     lines = [
-        ln for ln in (s.strip() for s in soup.stripped_strings)
+        _normalize_rank(ln) for ln in (s.strip() for s in soup.stripped_strings)
         if ln and not JUNK_LINE_RE.search(ln)
     ]
     members = []
