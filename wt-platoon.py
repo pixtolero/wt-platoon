@@ -1470,11 +1470,13 @@ class MainWindow(Adw.ApplicationWindow):
         rows.sort(key=_rating_key, reverse=True)
         flagged_count = sum(1 for m in rows if (m["personal_rating"] or 0) <= low)
 
+        inactive_count = sum(1 for m in rows if m["activity"] == 0)
         filter_note = f" · rank: {RANK_LABELS[self.rank_filter]}" \
             if self.rank_filter else ""
         header = Adw.ActionRow(
             title=(f"{len(rows)} shown{filter_note} · "
-                   f"{flagged_count} at or below rating {low}")
+                   f"{flagged_count} at or below rating {low} · "
+                   f"{inactive_count} with no activity")
         )
         self.members_list.append(header)
 
@@ -1505,7 +1507,10 @@ class MainWindow(Adw.ApplicationWindow):
         # subtitle
         pct = f" · {rating / MAX_RATING * 100:.0f}% of {MAX_RATING}" \
             if rating is not None else ""
-        row.set_subtitle(f"{m['rank']} · joined {m['joined']}{pct}")
+        activity = m["activity"]
+        note = f" · activity {activity:,}" if activity is not None else ""
+        alert = "\n⚠ No activity" if activity == 0 else ""
+        row.set_subtitle(f"{m['rank']} · joined {m['joined']}{pct}{note}{alert}")
 
         # right side: rating value + progress bar
         vbox = Gtk.Box(
