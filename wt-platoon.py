@@ -208,6 +208,7 @@ def load_config() -> dict:
         "squadron_tag": "", "min_rating": 500,
         "fetch_avatars": True, "statshark_url": "",
         "discord_webhook": "",
+        "sort_by": "rating", "sort_reverse": False,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -968,6 +969,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.statshark = None
         self.rank_filter: str | None = None   # active rank chip filter
         self._avatar_requested: set[str] = set()
+        self._textures: dict = {}  # name -> loaded avatar
         self._pool = ThreadPoolExecutor(max_workers=8)
         self.set_default_size(960, 720)
 
@@ -1026,6 +1028,32 @@ class MainWindow(Adw.ApplicationWindow):
 
         members_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         members_inner.append(self.search)
+
+        sort_box = Gtk.Box(spacing=6)
+        sort_box.append(Gtk.Label(label="Sort by"))
+        sort_ids = list(SORT_OPTIONS)
+        sort_pick = Gtk.DropDown.new_from_strings(
+            [SORT_OPTIONS[i][0] for i in sort_ids])
+        if self.cfg["sort_by"] in sort_ids:
+            sort_pick.set_selected(sort_ids.index(self.cfg["sort_by"]))
+        sort_box.append(sort_pick)
+        sort_reverse = Gtk.ToggleButton(
+            icon_name="view-sort-descending-symbolic",
+            tooltip_text="Reverse order",
+            active=bool(self.cfg["sort_reverse"]),
+        )
+        sort_box.append(sort_reverse)
+
+        def on_sort_changed(*_):
+            self.cfg["sort_by"] = sort_ids[sort_pick.get_selected()]
+            self.cfg["sort_reverse"] = sort_reverse.get_active()
+            save_config(self.cfg)
+            if self.data:
+                self.render_members(self.search.get_text().lower())
+
+        sort_pick.connect("notify::selected", on_sort_changed)
+        sort_reverse.connect("toggled", on_sort_changed)
+        members_inner.append(sort_box)
         members_inner.append(rank_legend)
         members_inner.append(self.members_list)
         members_clamp = Adw.Clamp(child=members_inner, tightening_threshold=640)
@@ -1476,7 +1504,7 @@ class MainWindow(Adw.ApplicationWindow):
         rows = [m for m in members if needle in m["name"].lower()]
         if self.rank_filter:
             rows = [m for m in rows if m["rank"] == self.rank_filter]
-        rows.sort(key=_rating_key, reverse=True)
+        rows = sort_members(rows, self.cfg["sort_by"], self.cfg["sort_reverse"])
         flagged_count = sum(1 for m in rows if (m["personal_rating"] or 0) <= low)
 
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
@@ -1551,6 +1579,9 @@ class MainWindow(Adw.ApplicationWindow):
     # ---- avatars ----------------------------------------------------------- #
 
     def request_avatar(self, name: str):
+        if name in self._textures:
+            self._apply_avatar(name)  # the row has just been rebuilt
+            return
         if name in self._avatar_requested:
             return
         self._avatar_requested.add(name)
@@ -1569,7 +1600,12 @@ class MainWindow(Adw.ApplicationWindow):
             texture = Gdk.Texture.new_from_filename(str(path))
         except Exception:
             return False
+        self._textures[name] = texture
+        self._apply_avatar(name)
+        return GLib.SOURCE_REMOVE
 
+    def _apply_avatar(self, name: str):
+        texture = self._textures[name]
         child = self.members_list.get_first_child()
         while child:
             if hasattr(child, "_member_name") and child._member_name == name:
@@ -1578,7 +1614,6 @@ class MainWindow(Adw.ApplicationWindow):
                 img.remove_css_class("dim-label")
                 child.set_size_request(-1, 52)
             child = child.get_next_sibling()
-        return GLib.SOURCE_REMOVE
 
     # ---- overview -----------------------------------------------------------#
 
@@ -1897,6 +1932,25 @@ class MainWindow(Adw.ApplicationWindow):
 
 def _rating_key(m):
     return m["personal_rating"] or 0
+
+
+# id -> (label, key, descending by default)
+SORT_OPTIONS = {
+    "rating": ("Rating", _rating_key, True),
+    "activity": ("Activity", lambda m: m["activity"] or 0, True),
+    "name": ("Name", lambda m: m["name"].casefold(), False),
+    "rank": ("Rank", lambda m: -RANKS.index(m["rank"]), True),
+    # DD.MM.YYYY -> (year, month, day); newest first
+    "joined": ("Date joined", lambda m: m["joined"].split(".")[::-1], True),
+}
+
+
+def sort_members(members: list[dict], sort_by: str, reverse: bool) -> list[dict]:
+    """Sort by one of SORT_OPTIONS; equal values stay in alphabetical order.
+    ``reverse`` flips the natural direction of the chosen criterion."""
+    _, key, descending = SORT_OPTIONS.get(sort_by, SORT_OPTIONS["rating"])
+    by_name = sorted(members, key=lambda m: m["name"].casefold())
+    return sorted(by_name, key=key, reverse=descending != reverse)
 
 
 # --------------------------------------------------------------------------- #

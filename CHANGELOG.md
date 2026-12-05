@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- Sort members by rating, activity, name, rank or date joined, in either order.
+
+### Fixed
+- Avatars stay visible after sorting, searching or filtering.
+
 ## [1.0.0] - 2026-12-05
 
 First versioned release.
