@@ -12,6 +12,15 @@
 #   sudo pacman -S python-gobject gtk4 libadwaita python-requests python-beautifulsoup4
 # Run:  python wt-platoon.py
 
+# Single source of truth for the version (read by scripts/release.py and install.sh).
+__version__ = "1.0.0"
+
+import sys
+
+if __name__ == "__main__" and "--version" in sys.argv[1:]:
+    print(f"wt-platoon {__version__}")
+    sys.exit(0)
+
 import csv
 import datetime as dt
 import hashlib

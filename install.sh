@@ -51,4 +51,5 @@ ln -sf "$APP_DIR/wt-platoon.py" "$BIN"
 # absolute path: ~/.local/bin is not always in the desktop session's PATH
 sed "s|^Exec=.*|Exec=\"$BIN\"|" "$SRC/data/$APP_ID.desktop" > "$DESKTOP"
 refresh
-echo "WT-Platoon installed. Find it in your application menu."
+VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/wt-platoon.py" | head -n 1)"
+echo "WT-Platoon ${VERSION:-} installed. Find it in your application menu."

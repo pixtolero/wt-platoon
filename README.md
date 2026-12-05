@@ -42,6 +42,16 @@ when you choose "Send stats to Discord". The URL is stored in the config file.
 
 Data comes from web pages that can change without notice.
 
+## Releases & versioning
+
+[Semantic Versioning](https://semver.org/); the version is `__version__` in `wt-platoon.py` (`python wt-platoon.py --version`) and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release on the [Releases page](https://github.com/pixtolero/wt-platoon/releases) provides a `.tar.gz`, a `.zip` and `SHA256SUMS`.
+
+### Releasing (maintainers)
+
+1. Add entries under `## [Unreleased]` in `CHANGELOG.md`.
+2. On a clean `main`: `python3 scripts/release.py prepare X.Y.Z` (`--dry-run` to preview). It bumps the version, dates the changelog, commits `Release vX.Y.Z` and tags it.
+3. `git push origin main vX.Y.Z` — the Release workflow checks consistency, runs the tests, builds the archives and publishes the GitHub release.
+
 ## License
 
 MIT. Unofficial project, not affiliated with or endorsed by Gaijin Entertainment
