@@ -83,6 +83,7 @@ DESCRIPTION_END_RE = re.compile(
     r"(?i)(date of creation|clan stat|squadron rating|personal clan)"
 )
 MAX_RATING = 4000  # personal clan rating display ceiling for progress bars
+ACTIVITY_MAX = 4000  # activity bar ceiling (the highest seen so far is 3,960)
 
 # Locale-independent English month names — strftime('%B'/'%b') depends on
 # the system locale (fr_FR on the author's machine) and would leak French
@@ -1505,26 +1506,29 @@ class MainWindow(Adw.ApplicationWindow):
         if self.rank_filter:
             rows = [m for m in rows if m["rank"] == self.rank_filter]
         rows = sort_members(rows, self.cfg["sort_by"], self.cfg["sort_reverse"])
+        sre_active = any(m["personal_rating"] for m in members)
         flagged_count = sum(1 for m in rows if (m["personal_rating"] or 0) <= low)
 
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
         filter_note = f" · rank: {RANK_LABELS[self.rank_filter]}" \
             if self.rank_filter else ""
+        low_note = f" · {flagged_count} at or below rating {low}" if sre_active else ""
         header = Adw.ActionRow(
-            title=(f"{len(rows)} shown{filter_note} · "
-                   f"{flagged_count} at or below rating {low} · "
+            title=(f"{len(rows)} shown{filter_note}{low_note} · "
                    f"{inactive_count} with no activity")
         )
         self.members_list.append(header)
 
         for m in rows:
-            self.members_list.append(self.build_member_row(m, low))
+            self.members_list.append(self.build_member_row(m, low, sre_active))
 
         if self.cfg["fetch_avatars"]:
             for m in rows:
                 self.request_avatar(m["name"])
 
-    def build_member_row(self, m: dict, low: int) -> Adw.ActionRow:
+    def build_member_row(
+        self, m: dict, low: int, sre_active: bool = False
+    ) -> Adw.ActionRow:
         rating = m["personal_rating"]
         row = Adw.ActionRow(title=m["name"])
         row.set_use_markup(False)
@@ -1542,12 +1546,11 @@ class MainWindow(Adw.ApplicationWindow):
         row.get_last_child().set_tooltip_text(m["rank"])  # last prefix = dot
 
         # subtitle
-        pct = f" · {rating / MAX_RATING * 100:.0f}% of {MAX_RATING}" \
-            if rating is not None else ""
         activity = m["activity"]
-        note = f" · activity {activity:,}" if activity is not None else ""
+        # the personal rating only counts during SRE: hide it while it is 0
+        sre = f" · SRE rating {rating:,}" if rating else ""
         alert = "\n⚠ No activity" if activity == 0 else ""
-        row.set_subtitle(f"{m['rank']} · joined {m['joined']}{pct}{note}{alert}")
+        row.set_subtitle(f"{m['rank']} · joined {m['joined']}{sre}{alert}")
 
         # right side: rating value + progress bar
         vbox = Gtk.Box(
@@ -1555,12 +1558,15 @@ class MainWindow(Adw.ApplicationWindow):
             spacing=4, valign=Gtk.Align.CENTER,
             margin_end=6,
         )
-        if rating is not None:
-            lbl = Gtk.Label(label=f"{rating:,}")
+        if activity is not None:
+            lbl = Gtk.Label(label=f"{activity:,}")
             lbl.set_xalign(1.0)
             lbl.set_css_classes(["title-4"])
+            lbl.set_tooltip_text("Activity")
             vbox.append(lbl)
-            bar = Gtk.LevelBar(min_value=0, max_value=MAX_RATING, value=rating)
+            top = max(ACTIVITY_MAX, activity)  # never overflow the bar
+            bar = Gtk.LevelBar(min_value=0, max_value=top, value=activity)
+            bar.set_tooltip_text(f"Activity: {activity:,} / {ACTIVITY_MAX:,}")
             bar.set_mode(Gtk.LevelBarMode.CONTINUOUS)
             bar.set_css_classes(["personal"])
             bar.set_halign(Gtk.Align.END)
@@ -1570,7 +1576,7 @@ class MainWindow(Adw.ApplicationWindow):
         row.add_suffix(vbox)
 
         # eye icon when below threshold
-        if rating is not None and rating <= low:
+        if sre_active and rating is not None and rating <= low:
             icon = Gtk.Image.new_from_icon_name("eye-open-negative-filled-symbolic")
             icon.set_tooltip_text("At or below rating threshold")
             row.add_suffix(icon)

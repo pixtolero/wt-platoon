@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Changed
+- Member list highlights activity (number and progress bar). The personal rating, which only counts during SRE, is shown in the subtitle when above 0, and the low-rating flag only applies then.
+
 ### Added
 - Sort members by rating, activity, name, rank or date joined, in either order.
 
