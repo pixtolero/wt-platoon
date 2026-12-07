@@ -33,7 +33,13 @@ Arch / CachyOS:
 ## Install
 
     ./install.sh              # for the current user
+    ./install.sh --timer      # same, plus one background snapshot a day (systemd user timer)
     ./install.sh --uninstall
+
+The history needs one record per day to be reliable (inactivity streaks, arrivals and
+departures). `wt-platoon --snapshot` records today's data without opening a window; the
+`--timer` option runs it daily. If the weekly Discord summary is enabled in Preferences,
+the same run sends it (at most once every 7 days).
 
 ## Languages
 

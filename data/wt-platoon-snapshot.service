@@ -1,0 +1,6 @@
+[Unit]
+Description=WT-Platoon: record the squadron activity (and send the weekly Discord summary if enabled)
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/wt-platoon --snapshot

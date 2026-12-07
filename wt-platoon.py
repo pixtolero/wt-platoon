@@ -180,7 +180,7 @@ def rounded_rect_path(cr, x, y, w, h, r):
 def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
-        "discord_webhook": "", "discord_names": False,
+        "discord_webhook": "", "discord_names": False, "discord_weekly": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
     }
     try:
@@ -316,6 +316,40 @@ def inactive_since(history: list[tuple]) -> dict:
             start = day
         since[name] = start
     return since
+
+
+def evolution(members: list, history: list, today: dt.date, days: int | None = None):
+    """Change between the current members and an earlier record: the last one
+    before ``today``, or (``days``) the latest one at least that many days old,
+    falling back to the oldest record. None when there is no earlier record."""
+    earlier = [(d, m) for d, m in history if d < today]
+    if not earlier:
+        return None
+    if days:
+        old = [x for x in earlier if x[0] <= today - dt.timedelta(days=days)]
+        since, before = old[-1] if old else earlier[0]
+    else:
+        since, before = earlier[-1]
+    current = {m["name"] for m in members}
+    active = [m["activity"] for m in members if m["activity"]]
+    previous_avg = average_activity(before)
+    return {
+        "since": since,
+        "joined": sorted(current - before.keys(), key=str.lower),
+        "left": sorted(before.keys() - current, key=str.lower),
+        "avg_change": (sum(active) / len(active) - previous_avg
+                       if active and previous_avg is not None else None),
+    }
+
+
+def format_evolution(ev: dict) -> str:
+    """One line: 'Since 04 Dec: arrivals 3, departures 2, average activity +120'."""
+    values = dict(date=fmt_day_month_abbr(ev["since"]),
+                  arrivals=len(ev["joined"]), departures=len(ev["left"]))
+    if ev["avg_change"] is None:
+        return tr("Since {date}: arrivals {arrivals}, departures {departures}", **values)
+    return tr("Since {date}: arrivals {arrivals}, departures {departures}, "
+              "average activity {change}", change=f"{ev['avg_change']:+,.0f}", **values)
 
 
 def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
@@ -738,7 +772,7 @@ def _alert_embed(group: list, title: str, summary: str, color: int, footer: str,
 
 
 def build_discord_payload(data: dict, history: list | None = None,
-                          names: bool = False) -> dict:
+                          names: bool = False, weekly: bool = False) -> dict:
     """Summary embed plus activity alerts. Member names are only included
     when ``names`` is true (a setting, off by default)."""
     members = data["members"]
@@ -762,20 +796,15 @@ def build_discord_payload(data: dict, history: list | None = None,
         fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
     fields.append((tr("Ranks"), ranks))
 
-    # change since the last record before today
+    # change since the last record before today (weekly: about a week ago)
     today = dt.date.fromisoformat(stamp[:10])
-    earlier = [(d, m) for d, m in (history or []) if d < today]
-    joined, left = [], []
-    if earlier:
-        before = earlier[-1][1]
-        current = {m["name"] for m in members}
-        joined = sorted(current - before.keys(), key=str.lower)
-        left = sorted(before.keys() - current, key=str.lower)
-        previous_avg = average_activity(before)
+    ev = evolution(members, history or [], today, 7 if weekly else None)
+    joined, left = (ev["joined"], ev["left"]) if ev else ([], [])
+    if ev:
         fields.append((tr("Arrivals"), str(len(joined))))
         fields.append((tr("Departures"), str(len(left))))
-        if previous_avg is not None and active:
-            fields.append((tr("Avg change"), f"{average - previous_avg:+,.0f}"))
+        if ev["avg_change"] is not None:
+            fields.append((tr("Avg change"), f"{ev['avg_change']:+,.0f}"))
 
     embeds = [{
         "title": (data["name"] or data["tag"])[:256],
@@ -784,6 +813,9 @@ def build_discord_payload(data: dict, history: list | None = None,
         "footer": {"text": "WT-Platoon"},
         "timestamp": stamp,
     }]
+    if weekly and ev:
+        embeds[0]["description"] = tr("Weekly summary since {date}",
+                                      date=fmt_day_month_abbr(ev["since"]))
     critical = [m for m in members
                 if m["activity"] is not None and m["activity"] < ALERT_CRITICAL]
     watch = [m for m in members
@@ -819,18 +851,79 @@ def build_discord_payload(data: dict, history: list | None = None,
 
 
 def send_discord(webhook: str, data: dict, history: list | None = None,
-                 names: bool = False) -> None:
+                 names: bool = False, weekly: bool = False) -> None:
     """Post the stats. Errors never contain the webhook URL (it is a secret)."""
     if not DISCORD_WEBHOOK_RE.fullmatch(webhook):
         raise ValueError(tr("Invalid Discord webhook URL."))
     try:
-        resp = requests.post(webhook, json=build_discord_payload(data, history, names),
+        resp = requests.post(webhook, json=build_discord_payload(data, history, names, weekly),
                              timeout=20, allow_redirects=False)
     except requests.RequestException:
         raise ValueError(tr("Could not reach Discord.")) from None
     if not 200 <= resp.status_code < 300:
         raise ValueError(
             tr("Discord refused the message (HTTP {status}).", status=resp.status_code))
+
+
+WEEKLY_STATE = HISTORY_DB.parent / "discord_weekly.json"
+WEEKLY_INTERVAL_DAYS = 7
+
+
+def weekly_due(today: dt.date, path: Path = WEEKLY_STATE) -> bool:
+    """True when no weekly summary was sent in the last WEEKLY_INTERVAL_DAYS days.
+    The date lives in its own file so that the settings window and the
+    background run can never overwrite each other's copy."""
+    try:
+        last = dt.date.fromisoformat(json.loads(path.read_text(encoding="utf-8"))["last"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+    return (today - last).days >= WEEKLY_INTERVAL_DAYS
+
+
+def send_weekly_if_due(cfg: dict, data: dict, history: list,
+                       path: Path = WEEKLY_STATE, sender=None) -> bool:
+    """Send the weekly summary when it is enabled and due. Returns True if sent;
+    raises ValueError (without the webhook URL) when Discord cannot be reached."""
+    webhook = cfg.get("discord_webhook", "")
+    if not (cfg.get("discord_weekly") and webhook):
+        return False
+    today = dt.date.fromisoformat(data["fetched_at"][:10])
+    if not weekly_due(today, path):
+        return False
+    (sender or send_discord)(webhook, data, history, bool(cfg.get("discord_names")),
+                             weekly=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"last": today.isoformat()}), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
+def run_snapshot() -> int:
+    """Headless run (``--snapshot``): record today's data and, when enabled,
+    send the weekly Discord summary. Meant for a daily timer."""
+    cfg = load_config()
+    set_language(cfg["language"])
+    tag = cfg["squadron_tag"]
+    if not tag:
+        print("wt-platoon: no squadron tag configured; open the app first.", file=sys.stderr)
+        return 1
+    try:
+        data = cached_squadron(tag)
+        if data is None:
+            data = fetch_squadron(tag)
+            store_squadron(data)
+        saved = save_snapshot(data)
+        history = load_history(tag)
+        sent = send_weekly_if_due(cfg, data, history)
+    except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
+        print(f"wt-platoon: {exc}", file=sys.stderr)
+        return 1
+    print(f"wt-platoon: {tag}: {len(data['members'])} members"
+          f"{'' if saved else ' (incomplete list, not recorded)'}"
+          f"{', weekly summary sent' if sent else ''}.")
+    return 0
 
 
 # --------------------------------------------------------------------------- #
@@ -961,6 +1054,14 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.discord_names.set_active(bool(app_window.cfg.get("discord_names")))
         discord_group.add(self.discord_names)
+        self.discord_weekly = Adw.SwitchRow(
+            title=tr("Weekly summary"),
+            subtitle=tr("Sent automatically at most once every 7 days when the squadron "
+                        "is fetched, also in the background with “wt-platoon --snapshot”. "
+                        "Needs a webhook URL."),
+        )
+        self.discord_weekly.set_active(bool(app_window.cfg.get("discord_weekly")))
+        discord_group.add(self.discord_weekly)
 
         language_group = Adw.PreferencesGroup()
         self.language_codes = ["auto", *LANGUAGES]
@@ -985,6 +1086,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.inactive_days.connect("changed", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
+        self.discord_weekly.connect("notify::active", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_close(self, *args):
@@ -997,6 +1099,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         self.app_window.cfg["discord_names"] = self.discord_names.get_active()
+        self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
         save_config(self.app_window.cfg)
@@ -1132,6 +1235,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.overview_date = Gtk.Label(xalign=0.0)
         self.overview_date.set_css_classes(["dim-label", "caption"])
         self.overview_date.set_xalign(0)
+        self.overview_change = Gtk.Label(xalign=0.0, wrap=True)
+        self.overview_change.set_visible(False)
 
         self.description_label = Gtk.Label(xalign=0.0)
         self.description_label.set_wrap(True)
@@ -1156,6 +1261,7 @@ class MainWindow(Adw.ApplicationWindow):
         overview_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         overview_inner.append(self.overview_title)
         overview_inner.append(self.overview_date)
+        overview_inner.append(self.overview_change)
         overview_inner.append(self.stats_box)
         overview_inner.append(self.description_card)
         overview_inner.append(hist_card)
@@ -1450,6 +1556,13 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc))
 
+    def _weekly_worker(self, data: dict, history: list):
+        try:
+            if send_weekly_if_due(self.cfg, data, history):
+                GLib.idle_add(self.show_toast, tr("Weekly summary sent to Discord."))
+        except ValueError as exc:
+            GLib.idle_add(self.show_toast, str(exc))
+
     def _fetch_schedule_worker(self):
         try:
             sched = fetch_season_schedule()
@@ -1468,6 +1581,9 @@ class MainWindow(Adw.ApplicationWindow):
             print(f"Could not save history: {exc}")
             note = " " + tr("Could not save history.")
         self._reload_history()  # includes today's snapshot
+        if fresh and self.cfg.get("discord_weekly"):
+            threading.Thread(target=self._weekly_worker,
+                             args=(data, list(self.history)), daemon=True).start()
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
         self.render_overview()
@@ -1738,6 +1854,10 @@ class MainWindow(Adw.ApplicationWindow):
         self.overview_date.set_text(
             tr("Updated {date}", date=self._fmt_datetime(d["fetched_at"])))
         self.set_title(d["name"] or APP_NAME)
+        ev = evolution(members, self.history, dt.date.fromisoformat(d["fetched_at"][:10]))
+        self.overview_change.set_visible(ev is not None)
+        if ev:
+            self.overview_change.set_text(format_evolution(ev))
 
         # squadron description (hidden when the page has none)
         description = (d.get("description") or "").strip()
@@ -2047,6 +2167,8 @@ class App(Adw.Application):
 
 
 def main():
+    if "--snapshot" in sys.argv[1:]:
+        sys.exit(run_snapshot())
     App().run([])
 
 

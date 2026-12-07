@@ -194,6 +194,56 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(self.app.iso_date("03.12.2026"), "2026-12-03")
         self.assertEqual(self.app.iso_date("n/a"), "n/a")
 
+    def test_evolution_and_its_line(self):
+        import datetime as dt
+        d = lambda n: dt.date(2026, 12, n)  # noqa: E731
+        history = [(d(1), {"A": stats(100), "Gone": stats(100)}),
+                   (d(4), {"A": stats(100), "B": stats(300)})]
+        members = [member("A", 200), member("B", 400), member("N1", 0), member("N2", 0)]
+        ev = self.app.evolution(members, history, d(7))
+        self.assertEqual((ev["since"], ev["joined"], ev["left"]), (d(4), ["N1", "N2"], []))
+        self.assertEqual(ev["avg_change"], 300 - 200)
+        self.assertEqual(self.app.format_evolution(ev),
+                         "Since 04 Dec: arrivals 2, departures 0, average activity +100")
+        week = self.app.evolution(members, history, d(9), days=7)  # d(1) is old enough
+        self.assertEqual((week["since"], week["left"]), (d(1), ["Gone"]))
+        young = self.app.evolution(members, history, d(5), days=7)  # falls back to oldest
+        self.assertEqual(young["since"], d(1))
+        self.assertIsNone(self.app.evolution(members, history, d(1)))
+        self.assertIsNone(self.app.evolution(members, [], d(7)))
+
+    def test_weekly_summary_is_opt_in_and_sent_once_a_week(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        data = self._discord_data()  # fetched 2026-12-03
+        cfg = {"discord_webhook": "https://discord.com/api/webhooks/1/a",
+               "discord_weekly": True, "discord_names": False}
+        sent = []
+        sender = lambda *a, **k: sent.append((a, k))  # noqa: E731
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "weekly.json"
+            send = self.app.send_weekly_if_due
+            self.assertFalse(send({**cfg, "discord_weekly": False}, data, [], path, sender))
+            self.assertFalse(send({**cfg, "discord_webhook": ""}, data, [], path, sender))
+            self.assertEqual(sent, [])
+            self.assertTrue(send(cfg, data, [], path, sender))
+            self.assertTrue(sent[0][1]["weekly"])
+            self.assertFalse(send(cfg, data, [], path, sender))  # same week
+            later = {**data, "fetched_at": "2026-12-09T10:00:00+00:00"}
+            self.assertFalse(send(cfg, later, [], path, sender))  # 6 days
+            later = {**data, "fetched_at": "2026-12-10T10:00:00+00:00"}
+            self.assertTrue(send(cfg, later, [], path, sender))  # 7 days
+            self.assertEqual(len(sent), 2)
+            path.write_text("garbage")
+            self.assertTrue(self.app.weekly_due(dt.date(2026, 12, 10), path))
+
+    def test_weekly_payload_mentions_the_period(self):
+        import datetime as dt
+        history = [(dt.date(2026, 11, 26), {"Gone": stats(5)})]
+        payload = self.app.build_discord_payload(self._discord_data(), history, weekly=True)
+        self.assertEqual(payload["embeds"][0]["description"], "Weekly summary since 26 Nov")
+
     def test_user_agent_is_honest(self):
         ua = self.app.UA["User-Agent"]
         self.assertTrue(ua.startswith("wt-platoon/"))

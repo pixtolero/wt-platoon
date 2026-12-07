@@ -6,6 +6,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ## [Unreleased]
 
 ### Added
+- Overview: one line with the change since the previous record ("Since 04 Dec: arrivals 3, departures 2, average activity +120").
+- Optional weekly Discord summary (Preferences → Discord → "Weekly summary", off by default): sent at most once every 7 days, when the app fetches the squadron or from the background run; it compares with about a week earlier.
+- `wt-platoon --snapshot`: records today's data without a window. `./install.sh --timer` sets up a daily systemd user timer for it (removed by `--uninstall`).
 - Members tab: "Inactive for N+ days" filter (N is the existing "Inactivity alert (days)" setting), based on consecutive recorded days at zero activity.
 - Menu: "Export inactive members (CSV)": the members at zero for N+ days (respecting the search and rank filters) with rank, join date, days inactive, inactive since, last recorded activity day and its points. Member names starting with `=`, `+`, `-` or `@` are escaped in both CSV exports.
 - Discord message: colour-coded alert embeds (critical: under 20 activity points, red; to watch: 20–99, orange; green "no alert" otherwise), plus arrivals, departures and average change since the previous record. Setting "Include member names" (off by default): without it only counts per rank are sent; with it, the members are listed with their activity and rank, and arrivals/departures by name.
