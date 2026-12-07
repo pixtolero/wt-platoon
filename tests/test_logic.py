@@ -167,6 +167,30 @@ class LogicTests(unittest.TestCase):
         payload = self.app.build_discord_payload(data, names=True)
         self.assertIn("+15 more", payload["embeds"][1]["description"])
 
+    def test_user_agent_is_honest(self):
+        ua = self.app.UA["User-Agent"]
+        self.assertTrue(ua.startswith("wt-platoon/"))
+        self.assertIn("github.com/pixtolero/wt-platoon", ua)
+        self.assertNotIn("Mozilla", ua)
+
+    def test_recent_data_is_reused_instead_of_a_new_request(self):
+        import datetime as dt
+        import tempfile
+        from pathlib import Path
+        now = dt.datetime(2026, 12, 7, 10, 0, tzinfo=dt.timezone.utc)
+        data = {"tag": "PIXTO", "members": [],
+                "fetched_at": (now - dt.timedelta(seconds=120)).isoformat()}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "sub" / "squadron.json"
+            self.assertIsNone(self.app.cached_squadron("PIXTO", path, now))  # no file
+            self.app.store_squadron(data, path)
+            self.assertEqual(self.app.cached_squadron("pixto", path, now), data)
+            self.assertIsNone(self.app.cached_squadron("OTHER", path, now))
+            later = now + dt.timedelta(seconds=self.app.REFRESH_COOLDOWN)
+            self.assertIsNone(self.app.cached_squadron("PIXTO", path, later))
+            path.write_text("not json")
+            self.assertIsNone(self.app.cached_squadron("PIXTO", path, now))
+
     def test_discord_url_must_be_a_webhook(self):
         with self.assertRaises(ValueError):
             self.app.send_discord("https://example.com/api/webhooks/1/a", {})

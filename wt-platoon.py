@@ -48,9 +48,11 @@ CONFIG_DIR = Path.home() / ".config" / "wt-platoon"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 CACHE_DIR = Path.home() / ".cache" / "wt-platoon"
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
+SQUADRON_CACHE = CACHE_DIR / "squadron.json"
+REFRESH_COOLDOWN = 300  # seconds: no new request while the data is this recent
 HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
 UA = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0",
+    "User-Agent": f"wt-platoon/{__version__} (+https://github.com/pixtolero/wt-platoon)",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
     "Accept-Language": "en-US,en;q=0.9",
 }
@@ -534,6 +536,28 @@ def fetch_squadron(tag: str) -> dict:
         "members": members,
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def cached_squadron(tag: str, path: Path = SQUADRON_CACHE, now=None):
+    """The last fetched data for ``tag`` if it is younger than REFRESH_COOLDOWN
+    seconds, else None. Used to avoid needless requests to warthunder.com."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        fetched = dt.datetime.fromisoformat(data["fetched_at"])
+        age = ((now or dt.datetime.now(dt.timezone.utc)) - fetched).total_seconds()
+        if data["tag"].lower() == tag.lower() and 0 <= age < REFRESH_COOLDOWN:
+            return data
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
+
+
+def store_squadron(data: dict, path: Path = SQUADRON_CACHE) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+    except OSError:
+        pass  # the cache is only an optimisation
 
 
 # --------------------------------------------------------------------------- #
@@ -1358,8 +1382,12 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _fetch_worker(self, tag: str):
         try:
-            data = fetch_squadron(tag)
-            GLib.idle_add(self._on_data, data)
+            data = cached_squadron(tag)
+            fresh = data is None
+            if fresh:
+                data = fetch_squadron(tag)
+                store_squadron(data)
+            GLib.idle_add(self._on_data, data, fresh)
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc))
 
@@ -1370,12 +1398,12 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
 
-    def _on_data(self, data: dict):
+    def _on_data(self, data: dict, fresh: bool = True):
         self.banner.set_revealed(False)
         self.data = data
         note = ""
         try:
-            if not save_snapshot(data):
+            if fresh and not save_snapshot(data):
                 note = " " + tr("Incomplete list: not saved to history.")
         except (OSError, sqlite3.Error) as exc:
             print(f"Could not save history: {exc}")
@@ -1386,7 +1414,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.render_overview()
         self.render_history()
         self.view_stack.set_visible_child_name("members")
-        self.show_toast(tr("Loaded {count} members.", count=len(data["members"])) + note)
+        if fresh:
+            self.show_toast(
+                tr("Loaded {count} members.", count=len(data["members"])) + note)
+        else:
+            age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(
+                data["fetched_at"])
+            self.show_toast(tr("Already up to date (updated {minutes} min ago).",
+                               minutes=int(age.total_seconds() // 60)))
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str):

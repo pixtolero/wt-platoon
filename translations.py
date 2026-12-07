@@ -752,3 +752,9 @@ CATALOG["ru"].update({
     'Include member names': 'Указывать имена участников',
     'Lists the members under the activity thresholds, and arrivals and departures. Names are public on warthunder.com but will be posted on your server.': 'Перечисляет участников ниже порогов активности, а также приходы и уходы. Имена публичны на warthunder.com, но будут опубликованы на вашем сервере.',
 })
+
+CATALOG["fr"]['Already up to date (updated {minutes} min ago).'] = 'Déjà à jour (actualisé il y a {minutes} min).'
+CATALOG["es"]['Already up to date (updated {minutes} min ago).'] = 'Ya está actualizado (hace {minutes} min).'
+CATALOG["it"]['Already up to date (updated {minutes} min ago).'] = 'Già aggiornato (aggiornato {minutes} min fa).'
+CATALOG["de"]['Already up to date (updated {minutes} min ago).'] = 'Bereits aktuell (vor {minutes} Min. aktualisiert).'
+CATALOG["ru"]['Already up to date (updated {minutes} min ago).'] = 'Уже актуально (обновлено {minutes} мин. назад).'

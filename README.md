@@ -43,6 +43,10 @@ English, French, Spanish, Italian, German and Russian. The language follows your
 
 The app reads public pages on warthunder.com, forum.warthunder.com. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
+The app identifies itself honestly (`wt-platoon/<version>`, with the project URL) and
+keeps requests to a minimum: data fetched less than 5 minutes ago is reused instead of
+requesting the page again.
+
 Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 

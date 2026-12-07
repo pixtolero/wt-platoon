@@ -13,6 +13,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - Sort members by rating, activity, name, rank or date joined, in either order.
 
 ### Changed
+- The app now identifies itself as `wt-platoon/<version> (+project URL)` instead of a Firefox User-Agent.
+- Fewer requests: refreshing within 5 minutes of the last fetch reuses the cached squadron data (also across restarts) and says so, instead of querying warthunder.com again.
 - History tab: curves show activity (average, members with activity, per member); the SRE rating curve only appears once ratings exist.
 - Discord message reports activity (members with and without activity, average, maximum); the SRE rating appears only when ratings exist.
 - Default sort is now by activity.
