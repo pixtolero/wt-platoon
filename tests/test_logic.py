@@ -125,17 +125,47 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(self.app.active_count(members), 2)
         self.assertIsNone(self.app.average_rating(members))
 
-    def test_discord_payload_uses_activity_and_hides_names(self):
-        data = {"name": "@everyone", "tag": "T", "members_count": 3,
+    def _discord_data(self):
+        return {"name": "@everyone", "tag": "T", "members_count": 4,
                 "fetched_at": "2026-12-03T10:00:00+00:00",
-                "members": [member("Alice", 0), member("Bob", 100), member("Cy", 300)]}
-        payload = self.app.build_discord_payload(data)
+                "members": [member("Alice_*", 0), member("Bob", 50), member("Cy", 300),
+                            member("New", 500)]}
+
+    def test_discord_payload_uses_activity_and_hides_names(self):
+        payload = self.app.build_discord_payload(self._discord_data())
         fields = {f["name"]: f["value"] for f in payload["embeds"][0]["fields"]}
         self.assertEqual(payload["allowed_mentions"], {"parse": []})
         self.assertEqual((fields["With activity"], fields["No activity"], fields["Avg activity"],
-                          fields["Max activity"]), ("2", "1", "200", "300"))
+                          fields["Max activity"]), ("3", "1", "283", "500"))
         self.assertNotIn("Avg SRE rating", fields)
-        self.assertNotIn("Alice", str(payload))
+        self.assertNotIn("Arrivals", fields)  # no earlier record
+        self.assertEqual(len(payload["embeds"]), 3)  # summary, critical, watch
+        self.assertEqual([e["color"] for e in payload["embeds"][1:]], [0xED4245, 0xFAA61A])
+        for name in ("Alice", "Bob", "Cy", "New"):
+            self.assertNotIn(name, str(payload))
+
+    def test_discord_names_are_opt_in_and_escaped(self):
+        import datetime as dt
+        history = [(dt.date(2026, 12, 2), {"Alice_*": stats(0), "Gone": stats(10)})]
+        payload = self.app.build_discord_payload(self._discord_data(), history, names=True)
+        text = str(payload)
+        self.assertIn("Alice\\\\_\\\\*", text)  # Markdown escaped
+        self.assertIn("➕ New", text)
+        self.assertIn("➖ Gone", text)
+        fields = {f["name"]: f["value"] for f in payload["embeds"][0]["fields"]}
+        self.assertEqual((fields["Arrivals"], fields["Departures"]), ("3", "1"))
+
+    def test_discord_no_alert_when_everyone_is_active(self):
+        data = self._discord_data()
+        data["members"] = [member("Cy", 300), member("New", 500)]
+        payload = self.app.build_discord_payload(data)
+        self.assertEqual(payload["embeds"][1]["title"], "✅ No alert")
+
+    def test_discord_long_lists_are_truncated(self):
+        data = self._discord_data()
+        data["members"] = [member(f"P{i}", 0) for i in range(25)]
+        payload = self.app.build_discord_payload(data, names=True)
+        self.assertIn("+15 more", payload["embeds"][1]["description"])
 
     def test_discord_url_must_be_a_webhook(self):
         with self.assertRaises(ValueError):

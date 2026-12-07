@@ -178,7 +178,7 @@ def rounded_rect_path(cr, x, y, w, h, r):
 def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
-        "discord_webhook": "",
+        "discord_webhook": "", "discord_names": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
     }
     try:
@@ -634,11 +634,47 @@ DISCORD_WEBHOOK_RE = re.compile(
 )
 
 
-def build_discord_payload(data: dict) -> dict:
-    """General stats only: no member names are sent."""
+ALERT_CRITICAL = 20   # points: "critical" below this
+ALERT_WATCH = 100     # points: "to watch" from ALERT_CRITICAL up to this
+DISCORD_LIST_MAX = 10
+_MD_SPECIAL_RE = re.compile(r"([\\*_`~|>#\[\]()])")
+
+
+def _discord_text(text: str) -> str:
+    """Neutralise Markdown in text that comes from the web."""
+    return _MD_SPECIAL_RE.sub(r"\\\1", text)
+
+
+def _alert_embed(group: list, title: str, summary: str, color: int, footer: str,
+                 timestamp: str, names: bool) -> dict:
+    """One embed listing a group of members (names only when allowed)."""
+    group = sorted(group, key=lambda m: (m["activity"], m["name"].lower()))
+    lines = [summary]
+    if names:
+        for i, m in enumerate(group[:DISCORD_LIST_MAX], 1):
+            lines.append(f"**{i}. {_discord_text(m['name'])}**\n`" + tr(
+                "{points} pts | Role: {rank}", points=f"{m['activity']:,}",
+                rank=rank_label(m["rank"])) + "`")
+        if len(group) > DISCORD_LIST_MAX:
+            lines.append(tr("+{count} more", count=len(group) - DISCORD_LIST_MAX))
+    else:
+        for rank in RANKS:
+            n = sum(1 for m in group if m["rank"] == rank)
+            if n:
+                lines.append(f"{rank_label(rank)}: {n}")
+    return {"title": title, "description": "\n".join(lines), "color": color,
+            "footer": {"text": f"WT-Platoon • {footer}"}, "timestamp": timestamp}
+
+
+def build_discord_payload(data: dict, history: list | None = None,
+                          names: bool = False) -> dict:
+    """Summary embed plus activity alerts. Member names are only included
+    when ``names`` is true (a setting, off by default)."""
     members = data["members"]
+    stamp = data["fetched_at"]
     activities = [m["activity"] for m in members if m["activity"] is not None]
     active = [a for a in activities if a > 0]
+    average = sum(active) / len(active) if active else 0
     ranks = "\n".join(
         f"{rank_label(rank)}: {sum(1 for m in members if m['rank'] == rank)}"
         for rank in RANKS
@@ -647,31 +683,77 @@ def build_discord_payload(data: dict) -> dict:
         (tr("Members"), str(data["members_count"])),
         (tr("With activity"), str(len(active))),
         (tr("No activity"), str(len(activities) - len(active))),
-        (tr("Avg activity"), f"{sum(active) / len(active):,.0f}" if active else "0"),
+        (tr("Avg activity"), f"{average:,.0f}"),
         (tr("Max activity"), f"{max(active, default=0):,}"),
     ]
     ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
     if ratings:  # personal rating only counts during SRE
         fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
     fields.append((tr("Ranks"), ranks))
+
+    # change since the last record before today
+    today = dt.date.fromisoformat(stamp[:10])
+    earlier = [(d, m) for d, m in (history or []) if d < today]
+    joined, left = [], []
+    if earlier:
+        before = earlier[-1][1]
+        current = {m["name"] for m in members}
+        joined = sorted(current - before.keys(), key=str.lower)
+        left = sorted(before.keys() - current, key=str.lower)
+        previous_avg = average_activity(before)
+        fields.append((tr("Arrivals"), str(len(joined))))
+        fields.append((tr("Departures"), str(len(left))))
+        if previous_avg is not None and active:
+            fields.append((tr("Avg change"), f"{average - previous_avg:+,.0f}"))
+
+    embeds = [{
+        "title": (data["name"] or data["tag"])[:256],
+        "color": 0x6D4AFF,
+        "fields": [{"name": n, "value": v, "inline": True} for n, v in fields],
+        "footer": {"text": "WT-Platoon"},
+        "timestamp": stamp,
+    }]
+    critical = [m for m in members
+                if m["activity"] is not None and m["activity"] < ALERT_CRITICAL]
+    watch = [m for m in members
+             if m["activity"] is not None and ALERT_CRITICAL <= m["activity"] < ALERT_WATCH]
+    if critical:
+        embeds.append(_alert_embed(
+            critical, tr("🚨 Critical activity alert"),
+            tr("Members below {limit} points: {count}", limit=ALERT_CRITICAL,
+               count=len(critical)),
+            0xED4245, tr("Action required"), stamp, names))
+    if watch:
+        embeds.append(_alert_embed(
+            watch, tr("👀 Monitoring needed"),
+            tr("Members between {low} and {high} points: {count}",
+               low=ALERT_CRITICAL, high=ALERT_WATCH - 1, count=len(watch)),
+            0xFAA61A, tr("Watch list"), stamp, names))
+    if not critical and not watch:
+        embeds.append({
+            "title": tr("✅ No alert"),
+            "description": tr("Every member has at least {limit} points.",
+                              limit=ALERT_WATCH),
+            "color": 0x57F287, "footer": {"text": "WT-Platoon"}, "timestamp": stamp})
+    if names and (joined or left):
+        lines = [f"➕ {_discord_text(n)}" for n in joined[:DISCORD_LIST_MAX]]
+        lines += [f"➖ {_discord_text(n)}" for n in left[:DISCORD_LIST_MAX]]
+        embeds.append({"title": tr("Arrivals and departures"),
+                       "description": "\n".join(lines), "color": 0x3498DB,
+                       "footer": {"text": "WT-Platoon"}, "timestamp": stamp})
     return {
         "allowed_mentions": {"parse": []},  # web text must never ping anyone
-        "embeds": [{
-            "title": (data["name"] or data["tag"])[:256],
-            "color": 0x6D4AFF,
-            "fields": [{"name": n, "value": v, "inline": True} for n, v in fields],
-            "footer": {"text": "WT-Platoon"},
-            "timestamp": data["fetched_at"],
-        }],
+        "embeds": embeds,
     }
 
 
-def send_discord(webhook: str, data: dict) -> None:
+def send_discord(webhook: str, data: dict, history: list | None = None,
+                 names: bool = False) -> None:
     """Post the stats. Errors never contain the webhook URL (it is a secret)."""
     if not DISCORD_WEBHOOK_RE.fullmatch(webhook):
         raise ValueError(tr("Invalid Discord webhook URL."))
     try:
-        resp = requests.post(webhook, json=build_discord_payload(data),
+        resp = requests.post(webhook, json=build_discord_payload(data, history, names),
                              timeout=20, allow_redirects=False)
     except requests.RequestException:
         raise ValueError(tr("Could not reach Discord.")) from None
@@ -800,6 +882,14 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.discord_row = Adw.PasswordEntryRow(title=tr("Webhook URL"))
         self.discord_row.set_text(app_window.cfg.get("discord_webhook", ""))
         discord_group.add(self.discord_row)
+        self.discord_names = Adw.SwitchRow(
+            title=tr("Include member names"),
+            subtitle=tr("Lists the members under the activity thresholds, and arrivals "
+                        "and departures. Names are public on warthunder.com but will "
+                        "be posted on your server."),
+        )
+        self.discord_names.set_active(bool(app_window.cfg.get("discord_names")))
+        discord_group.add(self.discord_names)
 
         language_group = Adw.PreferencesGroup()
         self.language_codes = ["auto", *LANGUAGES]
@@ -823,6 +913,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.min_rating.connect("changed", self._on_apply)
         self.inactive_days.connect("changed", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
+        self.discord_names.connect("notify::active", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_close(self, *args):
@@ -834,6 +925,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
+        self.app_window.cfg["discord_names"] = self.discord_names.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
         save_config(self.app_window.cfg)
@@ -1334,12 +1426,14 @@ class MainWindow(Adw.ApplicationWindow):
             self.show_toast(tr("Nothing to send yet."))
             return
         threading.Thread(
-            target=self._discord_worker, args=(webhook, self.data), daemon=True
+            target=self._discord_worker,
+            args=(webhook, self.data, list(self.history), bool(self.cfg.get("discord_names"))),
+            daemon=True,
         ).start()
 
-    def _discord_worker(self, webhook: str, data: dict):
+    def _discord_worker(self, webhook: str, data: dict, history: list, names: bool):
         try:
-            send_discord(webhook, data)
+            send_discord(webhook, data, history, names)
             message = tr("Stats sent to Discord.")
         except ValueError as exc:
             message = str(exc)

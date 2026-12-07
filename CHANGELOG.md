@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ## [Unreleased]
 
 ### Added
+- Discord message: colour-coded alert embeds (critical: under 20 activity points, red; to watch: 20–99, orange; green "no alert" otherwise), plus arrivals, departures and average change since the previous record. Setting "Include member names" (off by default): without it only counts per rank are sent; with it, the members are listed with their activity and rank, and arrivals/departures by name.
 - About window (menu): version, licence, links, data locations, library versions for bug reports, and a notice that the tool is unofficial.
 - Interface translations: French, Spanish, Italian, German and Russian (texts live in `translations.py`). New "Language" setting (automatic by default, from the system locale); a restart is needed after changing it.
 - Inactivity streaks: members at zero activity show since when it was recorded, and the list header counts those at zero for N or more recorded days (setting: "Inactivity alert (days)", default 3).

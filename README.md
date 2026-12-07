@@ -46,8 +46,9 @@ The app reads public pages on warthunder.com, forum.warthunder.com. Settings are
 Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 
-If you set a Discord webhook, general stats (no member names) are posted only
-when you choose "Send stats to Discord". The URL is stored in the config file.
+If you set a Discord webhook, general stats with activity alerts are posted only
+when you choose "Send stats to Discord". Member names are not sent unless you turn on
+"Include member names" in Preferences. The URL is stored in the config file.
 
 Data comes from web pages that can change without notice.
 
