@@ -5,8 +5,7 @@
 #
 # Fetches public squadron data from warthunder.com, shows members,
 # filters/sorts them, and exports to CSV. Also fetches the current
-# Squadron Battles season schedule from forum.warthunder.com and
-# best-effort summary data from a user-provided statshark.net URL.
+# Squadron Battles season schedule from forum.warthunder.com.
 #
 # Dependencies (Arch/CachyOS):
 #   sudo pacman -S python-gobject gtk4 libadwaita python-requests python-beautifulsoup4
@@ -27,7 +26,6 @@ import json
 import re
 import sqlite3
 import threading
-import webbrowser
 import xml.etree.ElementTree as ET
 from contextlib import closing
 from urllib.parse import quote
@@ -120,24 +118,6 @@ TITLE_DATES_RE = re.compile(
     r"\((\d{2}\.\d{2})\s*-\s*(\d{2}\.\d{2}\.\d{4})\)"
 )
 
-# statshark.net helpers ------------------------------------------------------ #
-STATSHARK_ID_RE = re.compile(r"/squadron/(\d+)")
-# SEO meta description, e.g.:
-# "War Thunder squadron [=TAG=] Name: 128 members, 34 battles, 62% win rate.
-#  Squadron rating and roster on StatShark."
-STATSHARK_META_RE = re.compile(
-    r"War Thunder squadron\s+(?P<name>.+?):\s*"
-    r"(?P<members>[\d\s,\.]+)\s*members?,?\s*"
-    r"(?P<battles>[\d\s,\.]+)\s*battles?,?\s*"
-    r"(?P<winrate>\d+(?:[.,]\d+)?)\s*%\s*win rate",
-    re.IGNORECASE,
-)
-# "Squadron rating: 20,455,000" (seen in indexed snippets / page shell)
-STATSHARK_RATING_RE = re.compile(
-    r"squadron rating[^0-9]{0,15}([\d\s,\.\u00a0']+)",
-    re.IGNORECASE,
-)
-
 STYLE_CSS = """
 .rank-badge { min-width: 13px; min-height: 13px; border-radius: 7px; }
 .rank-Commander { background-color: #e5534b; }
@@ -202,7 +182,6 @@ def rounded_rect_path(cr, x, y, w, h, r):
 def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500,
-        "statshark_url": "",
         "discord_webhook": "",
         "sort_by": "rating", "sort_reverse": False,
     }
@@ -615,96 +594,6 @@ def fetch_season_schedule() -> dict:
 
 
 # --------------------------------------------------------------------------- #
-# StatShark summary (best effort: SEO meta only, site is JS+Cloudflare)       #
-# --------------------------------------------------------------------------- #
-
-def normalize_statshark_url(url: str) -> str | None:
-    """Return a canonical https://statshark.net/squadron/<id> URL, or None."""
-    url = (url or "").strip()
-    if not url:
-        return None
-    if not url.startswith(("http://", "https://")):
-        url = "https://" + url
-    m = STATSHARK_ID_RE.search(url)
-    if not m:
-        return None
-    return f"https://statshark.net/squadron/{m.group(1)}"
-
-
-def fetch_statshark(url: str) -> dict:
-    """Best-effort fetch of a statshark squadron page.
-
-    The site is a JS SPA behind Cloudflare, so a plain HTTP client usually
-    only gets the server-rendered SEO shell: <title>, meta description and
-    og: tags. Those carry: full name with tag, members count, battles and
-    win rate; indexed snippets also show a squadron rating figure, which we
-    additionally look for in the whole shell text and JSON-LD blocks.
-    Anything more requires a real browser — if the shell is not enough,
-    we surface that honestly instead of crashing.
-    """
-    resp = requests.get(url, headers=UA, timeout=30)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
-
-    meta_desc = ""
-    tag_meta = soup.find("meta", attrs={"name": "description"})
-    if tag_meta and tag_meta.get("content"):
-        meta_desc = tag_meta["content"].strip()
-    if not meta_desc:
-        og_desc = soup.find("meta", attrs={"property": "og:description"})
-        if og_desc and og_desc.get("content"):
-            meta_desc = og_desc["content"].strip()
-
-    data = {"url": url, "source": None}
-    mm = STATSHARK_META_RE.search(meta_desc or "")
-    if mm:
-        data.update({
-            "source": "meta",
-            "name": mm.group("name").strip(),
-            "members": _to_int(mm.group("members")),
-            "battles": _to_int(mm.group("battles")),
-            "win_rate": float(mm.group("winrate").replace(",", ".")),
-        })
-
-    # squadron rating: search the meta description first, then the whole
-    # shell text and JSON-LD blocks (indexed snippets show it exists)
-    haystacks = [meta_desc or "", soup.get_text(" ", strip=True)]
-    for script in soup.find_all("script", type="application/ld+json"):
-        try:
-            haystacks.append(json.dumps(json.loads(script.string or ""),
-                                        ensure_ascii=False))
-        except Exception:
-            pass
-    for hay in haystacks:
-        rm = STATSHARK_RATING_RE.search(hay or "")
-        if rm:
-            rating = _to_int(rm.group(1))
-            if rating:
-                data["sq_rating"] = rating
-                break
-
-    title_tag = soup.find("title")
-    if title_tag:
-        data["title"] = title_tag.get_text(" ", strip=True)
-    og_img = soup.find("meta", attrs={"property": "og:image"})
-    if og_img and og_img.get("content"):
-        data["image"] = og_img["content"]
-
-    if data["source"] is None and "sq_rating" not in data:
-        try:
-            CACHE_DIR.mkdir(parents=True, exist_ok=True)
-            (CACHE_DIR / "last_statshark.html").write_bytes(resp.content)
-        except Exception:
-            pass
-        raise ValueError(
-            "StatShark returned no usable data (site is protected by "
-            "Cloudflare / rendered in browser). Page saved to "
-            f"{CACHE_DIR / 'last_statshark.html'}"
-        )
-    return data
-
-
-# --------------------------------------------------------------------------- #
 # Discord webhook (manual send of the general squadron stats)                 #
 # --------------------------------------------------------------------------- #
 
@@ -849,21 +738,6 @@ class SettingsDialog(Adw.PreferencesWindow):
         group.add(self.tag_row)
         group.add(self.min_rating)
 
-        statshark_group = Adw.PreferencesGroup(
-            title="StatShark (optional)",
-            description=(
-                "Paste the URL of your squadron's page on statshark.net, "
-                "e.g. https://statshark.net/squadron/1074879. The site is "
-                "browser-rendered and protected by Cloudflare, so only "
-                "summary data (members, battles, win rate, rating) is "
-                "available to this app."
-            ),
-        )
-        self.statshark_row = Adw.EntryRow(title="StatShark squadron URL")
-        self.statshark_row.set_text(app_window.cfg.get("statshark_url", ""))
-        self.statshark_row.set_show_apply_button(True)
-        statshark_group.add(self.statshark_row)
-
         discord_group = Adw.PreferencesGroup(
             title="Discord (optional)",
             description=(
@@ -877,13 +751,11 @@ class SettingsDialog(Adw.PreferencesWindow):
         discord_group.add(self.discord_row)
 
         page.add(group)
-        page.add(statshark_group)
         page.add(discord_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
-        self.statshark_row.connect("apply", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_close(self, *args):
@@ -893,7 +765,6 @@ class SettingsDialog(Adw.PreferencesWindow):
     def _on_apply(self, *args):
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
-        self.app_window.cfg["statshark_url"] = self.statshark_row.get_text().strip()
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         save_config(self.app_window.cfg)
 
@@ -908,7 +779,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.cfg = load_config()
         self.data = None
         self.schedule = None
-        self.statshark = None
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
 
@@ -1025,29 +895,6 @@ class MainWindow(Adw.ApplicationWindow):
             orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True
         )
 
-        # --- StatShark summary card (optional, hidden until configured) ------ #
-        self.statshark_card = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL, spacing=8,
-            css_classes=["card", "description-card"],
-        )
-        self.statshark_head = Gtk.Label(xalign=0.0)
-        self.statshark_head.set_css_classes(["heading"])
-        self.statshark_head.set_xalign(0)
-        self.statshark_head.set_wrap(True)
-        self.statshark_body = Gtk.Label(xalign=0.0)
-        self.statshark_body.set_wrap(True)
-        self.statshark_body.set_xalign(0)
-        self.statshark_open_btn = Gtk.Button(
-            label="Open on StatShark",
-            css_classes=["flat"],
-        )
-        self.statshark_open_btn.set_halign(Gtk.Align.START)
-        self.statshark_open_btn.connect("clicked", self.on_open_statshark)
-        self.statshark_card.append(self.statshark_head)
-        self.statshark_card.append(self.statshark_body)
-        self.statshark_card.append(self.statshark_open_btn)
-        self.statshark_card.set_visible(False)
-
         self.histogram = Gtk.DrawingArea()
         self.histogram.set_content_height(260)
         self.histogram.set_draw_func(self.draw_histogram)
@@ -1060,7 +907,6 @@ class MainWindow(Adw.ApplicationWindow):
         overview_inner.append(self.overview_date)
         overview_inner.append(self.stats_box)
         overview_inner.append(self.description_card)
-        overview_inner.append(self.statshark_card)
         overview_inner.append(hist_card)
         overview_clamp = Adw.Clamp(child=overview_inner, tightening_threshold=640)
         overview_page = Gtk.Box(
@@ -1190,10 +1036,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.set_content(self.toast_overlay)
 
         # startup behaviour:
-        #  - season schedule + statshark summary fetched unconditionally
+        #  - season schedule fetched unconditionally
         #  - tag configured -> auto-fetch the squadron list, else welcome dialog
         GLib.idle_add(self.on_refresh_schedule)
-        GLib.idle_add(self.on_refresh_statshark)
         if self.cfg["squadron_tag"]:
             GLib.idle_add(self.on_refresh)
         else:
@@ -1293,24 +1138,6 @@ class MainWindow(Adw.ApplicationWindow):
         ).start()
         return GLib.SOURCE_REMOVE
 
-    def on_refresh_statshark(self, *args):
-        url = normalize_statshark_url(self.cfg.get("statshark_url", ""))
-        if not url:
-            return GLib.SOURCE_REMOVE
-        self.cfg["statshark_url"] = url  # store the normalized form
-        save_config(self.cfg)
-        threading.Thread(
-            target=self._fetch_statshark_worker, args=(url,), daemon=True
-        ).start()
-        return GLib.SOURCE_REMOVE
-
-    def on_open_statshark(self, *args):
-        url = self.statshark["url"] if self.statshark else (
-            normalize_statshark_url(self.cfg.get("statshark_url", ""))
-        )
-        if url:
-            webbrowser.open(url)
-
     def _fetch_worker(self, tag: str):
         try:
             data = fetch_squadron(tag)
@@ -1324,13 +1151,6 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._on_schedule, sched)
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
-
-    def _fetch_statshark_worker(self, url: str):
-        try:
-            data = fetch_statshark(url)
-            GLib.idle_add(self._on_statshark, data)
-        except Exception as exc:
-            GLib.idle_add(self._on_statshark_error, str(exc))
 
     def _on_data(self, data: dict):
         self.banner.set_revealed(False)
@@ -1372,16 +1192,6 @@ class MainWindow(Adw.ApplicationWindow):
         err = Adw.ActionRow(title="Could not load the season schedule")
         err.set_subtitle(message[:120])
         self.sre_weeks_list.append(err)
-        return GLib.SOURCE_REMOVE
-
-    def _on_statshark(self, data: dict):
-        self.statshark = data
-        self.render_statshark()
-        return GLib.SOURCE_REMOVE
-
-    def _on_statshark_error(self, message: str):
-        self.statshark = None
-        self.render_statshark_error(message)
         return GLib.SOURCE_REMOVE
 
     def on_search_changed(self, entry):
@@ -1573,37 +1383,6 @@ class MainWindow(Adw.ApplicationWindow):
             )
 
         self.histogram.queue_draw()
-
-    def render_statshark(self):
-        d = self.statshark
-        if not d:
-            return
-        self.statshark_card.set_visible(True)
-        self.statshark_head.set_text("StatShark")
-        bits = [f"Squadron: {d['name']}"] if d.get("name") else []
-        if d.get("members") is not None:
-            bits.append(f"{d['members']} members")
-        if d.get("battles") is not None:
-            bits.append(f"{d['battles']} battles")
-        if d.get("win_rate") is not None:
-            bits.append(f"{d['win_rate']:g}% win rate")
-        if d.get("sq_rating") is not None:
-            bits.append(f"Squadron rating: {d['sq_rating']:,}")
-        self.statshark_body.set_text(" · ".join(bits) or "No summary data found.")
-
-    def render_statshark_error(self, message: str):
-        url = normalize_statshark_url(self.cfg.get("statshark_url", ""))
-        if not url:
-            self.statshark_card.set_visible(False)
-            return
-        # keep the card visible with the 'open in browser' escape hatch,
-        # since the full data lives on the site itself
-        self.statshark_card.set_visible(True)
-        self.statshark_head.set_text("StatShark")
-        self.statshark_body.set_text(
-            "Summary unavailable automatically (Cloudflare protection). "
-            "Open the page in your browser for full stats."
-        )
 
     def draw_histogram(self, area, cr, width, height):
         # GTK swallows exceptions raised in draw callbacks: a failure here

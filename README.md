@@ -5,7 +5,6 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - Member list with search, rank filter and low-rating flag
 - Squadron overview and rating histogram
 - Squadron Battles season schedule
-- Optional StatShark summary
 - CSV export (to your home directory)
 - History: arrivals, departures and rating curves
 
@@ -30,8 +29,7 @@ Arch / CachyOS:
 
 ## Data and privacy
 
-The app reads public pages on warthunder.com, forum.warthunder.com and, if you
-set a URL, statshark.net. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
+The app reads public pages on warthunder.com, forum.warthunder.com. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
 Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
@@ -53,5 +51,4 @@ Data comes from web pages that can change without notice.
 
 ## License
 
-MIT. Unofficial project, not affiliated with or endorsed by Gaijin Entertainment
-or StatShark.
+MIT. Unofficial project, not affiliated with or endorsed by Gaijin Entertainment.

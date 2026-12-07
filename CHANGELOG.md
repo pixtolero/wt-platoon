@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - Overview: the histogram now shows the distribution of activity (maximum 3,960), with its own bar for members with no activity. The cards show members with activity and average activity; the SRE rating card only appears when ratings exist.
 
 ### Removed
+- StatShark summary and its setting: statshark.net's robots.txt disallows automated access to squadron pages, and the data was a single line. The now unused `statshark_url` setting is ignored.
 - Member avatars: they required loading one player profile page per member, which warthunder.com's robots.txt disallows. The now unused `fetch_avatars` setting is ignored.
 
 ## [1.0.0] - 2026-12-05
