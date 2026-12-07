@@ -167,6 +167,33 @@ class LogicTests(unittest.TestCase):
         payload = self.app.build_discord_payload(data, names=True)
         self.assertIn("+15 more", payload["embeds"][1]["description"])
 
+    def test_inactivity_report(self):
+        import datetime as dt
+        d = lambda n: dt.date(2026, 12, n)  # noqa: E731
+        history = [
+            (d(1), {"A": stats(50), "B": stats(0), "C": stats(0), "D": stats(0)}),
+            (d(2), {"A": stats(0), "B": stats(0), "C": stats(7), "D": stats(0)}),
+            (d(3), {"A": stats(0), "B": stats(0), "C": stats(0), "D": stats(0)}),
+        ]
+        members = [member("A", 0), member("B", 0), member("C", 0), member("D", 0),
+                   member("E", 5), member("New", 0)]
+        report = self.app.inactivity_report(members, history, 3)
+        self.assertEqual([(r["name"], r["days"]) for r in report], [("B", 3), ("D", 3)])
+        self.assertIsNone(report[0]["last_active"])  # never active since records began
+        two = self.app.inactivity_report(members, history, 2)
+        self.assertEqual([r["name"] for r in two], ["B", "D", "A"])
+        a = next(r for r in two if r["name"] == "A")
+        self.assertEqual((a["since"], a["last_active"], a["last_points"]),
+                         (d(2), d(1), 50))
+        self.assertEqual(self.app.inactivity_report(members, [], 1), [])
+
+    def test_csv_helpers(self):
+        self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")
+        self.assertEqual(self.app.csv_safe("Bob"), "Bob")
+        self.assertEqual(self.app.csv_safe(5), 5)
+        self.assertEqual(self.app.iso_date("03.12.2026"), "2026-12-03")
+        self.assertEqual(self.app.iso_date("n/a"), "n/a")
+
     def test_user_agent_is_honest(self):
         ua = self.app.UA["User-Agent"]
         self.assertTrue(ua.startswith("wt-platoon/"))

@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ## [Unreleased]
 
 ### Added
+- Members tab: "Inactive for N+ days" filter (N is the existing "Inactivity alert (days)" setting), based on consecutive recorded days at zero activity.
+- Menu: "Export inactive members (CSV)": the members at zero for N+ days (respecting the search and rank filters) with rank, join date, days inactive, inactive since, last recorded activity day and its points. Member names starting with `=`, `+`, `-` or `@` are escaped in both CSV exports.
 - Discord message: colour-coded alert embeds (critical: under 20 activity points, red; to watch: 20–99, orange; green "no alert" otherwise), plus arrivals, departures and average change since the previous record. Setting "Include member names" (off by default): without it only counts per rank are sent; with it, the members are listed with their activity and rank, and arrivals/departures by name.
 - About window (menu): version, licence, links, data locations, library versions for bug reports, and a notice that the tool is unofficial.
 - Interface translations: French, Spanish, Italian, German and Russian (texts live in `translations.py`). New "Language" setting (automatic by default, from the system locale); a restart is needed after changing it.

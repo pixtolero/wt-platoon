@@ -318,6 +318,53 @@ def inactive_since(history: list[tuple]) -> dict:
     return since
 
 
+def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
+    """Members at zero activity for ``limit`` or more recorded days in a row,
+    longest first. ``last_active`` is the last recorded day with some activity
+    (None if none was recorded since the history started)."""
+    if not history:
+        return []
+    today = history[-1][0]
+    since = inactive_since(history)
+    last_seen: dict = {}
+    for day, snapshot in history:
+        for name, stats in snapshot.items():
+            if stats["activity"]:
+                last_seen[name] = (day, stats["activity"])
+    report = []
+    for m in members:
+        start = since.get(m["name"])
+        if m["activity"] != 0 or start is None:
+            continue
+        days = (today - start).days + 1
+        if days < limit:
+            continue
+        seen = last_seen.get(m["name"])
+        report.append({
+            "name": m["name"], "rank": m["rank"], "joined": m["joined"],
+            "days": days, "since": start,
+            "last_active": seen[0] if seen else None,
+            "last_points": seen[1] if seen else None,
+        })
+    report.sort(key=lambda r: (-r["days"], r["name"].casefold()))
+    return report
+
+
+def csv_safe(value):
+    """Stop a spreadsheet from running a name such as "=cmd" as a formula."""
+    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
+def iso_date(text: str) -> str:
+    """'03.12.2026' -> '2026-12-03' (unchanged if it is not that format)."""
+    try:
+        return dt.datetime.strptime(text, "%d.%m.%Y").date().isoformat()
+    except (TypeError, ValueError):
+        return text or ""
+
+
 def draw_line_chart(cr, width, height, points):
     """Line chart of [(date, value or None), ...]; None leaves a gap."""
     values = [v for _, v in points if v is not None]
@@ -1002,10 +1049,15 @@ class MainWindow(Adw.ApplicationWindow):
         discord_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_send_discord())
         )
+        inactive_action = Gtk.Button(label=tr("Export inactive members (CSV)"))
+        inactive_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_export_inactive())
+        )
         about_action = Gtk.Button(label=tr("About WT-Platoon"))
         about_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.show_about())
         )
+        prefs_box.append(inactive_action)
         prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
         prefs_box.append(about_action)
@@ -1044,6 +1096,13 @@ class MainWindow(Adw.ApplicationWindow):
             active=bool(self.cfg["sort_reverse"]),
         )
         sort_box.append(sort_reverse)
+        self.only_inactive = False
+        self.inactive_toggle = Gtk.ToggleButton(
+            label=tr("Inactive for {days}+ days", days=int(self.cfg["inactive_days"])),
+            tooltip_text=tr("Only members at zero activity for several recorded days"),
+        )
+        self.inactive_toggle.connect("toggled", self.on_inactive_toggled)
+        sort_box.append(self.inactive_toggle)
 
         def on_sort_changed(*_):
             self.cfg["sort_by"] = sort_ids[sort_pick.get_selected()]
@@ -1475,6 +1534,44 @@ class MainWindow(Adw.ApplicationWindow):
         # returns None, so idle_add runs it only once
         GLib.idle_add(self.show_toast, message)
 
+    def on_inactive_toggled(self, button):
+        self.only_inactive = button.get_active()
+        if self.data:
+            self.render_members(self.search.get_text().lower())
+
+    def filtered_members(self, needle: str) -> list:
+        """Members matching the search box and the rank filter (unsorted)."""
+        members = self.data["members"] if self.data else []
+        rows = [m for m in members if needle in m["name"].lower()]
+        if self.rank_filter:
+            rows = [m for m in rows if m["rank"] == self.rank_filter]
+        return rows
+
+    def on_export_inactive(self, *args):
+        if not self.data:
+            self.show_toast(tr("Nothing to export yet."))
+            return
+        report = inactivity_report(
+            self.filtered_members(self.search.get_text().lower()),
+            self.history, int(self.cfg["inactive_days"]))
+        if not report:
+            self.show_toast(tr("No inactive member to export."))
+            return
+        out = Path.home() / (
+            f"squadron_{self.data['tag']}_inactive_{dt.date.today():%Y%m%d}.csv")
+        with out.open("w", newline="", encoding="utf-8") as fh:
+            writer = csv.writer(fh)
+            writer.writerow(["name", "rank", "joined", "days_inactive",
+                             "inactive_since", "last_active", "last_activity_points"])
+            for r in report:
+                writer.writerow([
+                    csv_safe(r["name"]), r["rank"], iso_date(r["joined"]), r["days"],
+                    r["since"].isoformat(),
+                    r["last_active"].isoformat() if r["last_active"] else "",
+                    r["last_points"] if r["last_points"] is not None else "",
+                ])
+        self.show_toast(tr("CSV exported: {path}", path=out))
+
     def on_export_csv(self, *args):
         if not self.data:
             self.show_toast(tr("Nothing to export yet."))
@@ -1489,7 +1586,7 @@ class MainWindow(Adw.ApplicationWindow):
             )
             for m in self.data["members"]:
                 writer.writerow([
-                    m["name"], m["rank"],
+                    csv_safe(m["name"]), m["rank"],
                     m["personal_rating"], m["activity"], m["joined"],
                 ])
         self.show_toast(tr("CSV exported: {path}", path=out))
@@ -1505,9 +1602,12 @@ class MainWindow(Adw.ApplicationWindow):
 
         members = self.data["members"] if self.data else []
         low = int(self.cfg["min_rating"])
-        rows = [m for m in members if needle in m["name"].lower()]
-        if self.rank_filter:
-            rows = [m for m in rows if m["rank"] == self.rank_filter]
+        rows = self.filtered_members(needle)
+        limit = int(self.cfg["inactive_days"])
+        self.inactive_toggle.set_label(tr("Inactive for {days}+ days", days=limit))
+        long_names = {r["name"] for r in inactivity_report(rows, self.history, limit)}
+        if self.only_inactive:
+            rows = [m for m in rows if m["name"] in long_names]
         rows = sort_members(rows, self.cfg["sort_by"], self.cfg["sort_reverse"])
         sre_active = any(m["personal_rating"] for m in members)
         flagged_count = sum(1 for m in rows if (m["personal_rating"] or 0) <= low)
@@ -1515,12 +1615,10 @@ class MainWindow(Adw.ApplicationWindow):
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
         since = inactive_since(self.history)
         today = self.history[-1][0] if self.history else None
-        limit = int(self.cfg["inactive_days"])
-        long_count = sum(
-            1 for m in rows
-            if m["name"] in since and (today - since[m["name"]]).days + 1 >= limit
-        )
+        long_count = sum(1 for m in rows if m["name"] in long_names)
         parts = [tr("{count} shown", count=len(rows))]
+        if self.only_inactive:
+            parts.append(tr("Inactive for {days}+ days", days=limit))
         if self.rank_filter:
             parts.append(tr("rank: {rank}", rank=rank_label(self.rank_filter)))
         if sre_active:
