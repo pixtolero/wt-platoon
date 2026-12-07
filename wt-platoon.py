@@ -82,8 +82,7 @@ JUNK_LINE_RE = re.compile(
 DESCRIPTION_END_RE = re.compile(
     r"(?i)(date of creation|clan stat|squadron rating|personal clan)"
 )
-MAX_RATING = 4000  # personal clan rating display ceiling for progress bars
-ACTIVITY_MAX = 4000  # activity bar ceiling (the highest seen so far is 3,960)
+ACTIVITY_MAX = 3960  # maximum activity in the game
 
 # Locale-independent English month names — strftime('%B'/'%b') depends on
 # the system locale (fr_FR on the author's machine) and would leak French
@@ -1652,9 +1651,10 @@ class MainWindow(Adw.ApplicationWindow):
     def render_overview(self):
         d = self.data
         members = d["members"]
+        acts = [m["activity"] for m in members if m["activity"]]
+        avg_act = sum(acts) / len(acts) if acts else 0.0
         ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
-        avg = sum(ratings) / len(ratings) if ratings else 0.0
-        active = sum(1 for r in ratings if r > 0)
+        avg_rating = sum(ratings) / len(ratings) if ratings else 0.0
 
         self.overview_title.set_text(d["name"] or d["tag"])
         self.overview_date.set_text(f"Updated {self._fmt_datetime(d['fetched_at'])}")
@@ -1675,10 +1675,14 @@ class MainWindow(Adw.ApplicationWindow):
             self.stats_box.remove(child)
             child = nxt
         self.stats_box.append(self._stat_card(f"{d['members_count']}", "Members"))
-        self.stats_box.append(self._stat_card(f"{active}", "Active this season"))
+        self.stats_box.append(self._stat_card(f"{len(acts)}", "With activity"))
         self.stats_box.append(
-            self._stat_card(f"{avg:,.0f}", "Avg personal rating")
+            self._stat_card(f"{avg_act:,.0f}", "Avg activity (active members)")
         )
+        if ratings:  # personal rating only counts during SRE
+            self.stats_box.append(
+                self._stat_card(f"{avg_rating:,.0f}", "Avg SRE rating")
+            )
 
         self.histogram.queue_draw()
 
@@ -1726,22 +1730,25 @@ class MainWindow(Adw.ApplicationWindow):
     def _draw_histogram_inner(self, cr, width, height):
         if not self.data:
             return
-        ratings = [
-            m["personal_rating"] for m in self.data["members"]
-            if m["personal_rating"] is not None
+        values = [
+            m["activity"] for m in self.data["members"] if m["activity"] is not None
         ]
-        if not ratings:
+        if not values:
             return
-        n_bins = 10
-        bins = [0] * n_bins
-        for r in ratings:
-            bins[min(int(r // (MAX_RATING / n_bins)), n_bins - 1)] += 1
+        # bar 0 = no activity at all, then 10 equal steps up to ACTIVITY_MAX
+        n_steps = 10
+        step = ACTIVITY_MAX / n_steps
+        bins = [0] * (n_steps + 1)
+        for v in values:
+            bins[0 if v <= 0 else min(int(-(-v // step)), n_steps)] += 1
+        n_bins = len(bins)
         peak = max(bins) or 1
 
         left, right, top, bottom = 8, 8, 22, 44
         plot_h = height - top - bottom
         bar_w = (width - left - right) / n_bins
         purple = Gdk.RGBA(); purple.parse("#6d4aff")
+        warn = Gdk.RGBA(); warn.parse("#e5a50a")
         bar_bg = Gdk.RGBA(); bar_bg.parse("#9a9996")
 
         cr.set_font_size(10)
@@ -1758,7 +1765,7 @@ class MainWindow(Adw.ApplicationWindow):
             bh = plot_h * count / peak
             y = height - bottom - bh
 
-            rgba = purple if count else bar_bg
+            rgba = (warn if i == 0 else purple) if count else bar_bg
             cr.set_source_rgba(rgba.red, rgba.green, rgba.blue, 0.85)
             rounded_rect_path(cr, x, y, w, bh, min(6, w / 2))
             cr.fill()
@@ -1770,13 +1777,16 @@ class MainWindow(Adw.ApplicationWindow):
                 cr.move_to(x + (w - tw) / 2, y - 6)
                 cr.show_text(label)
 
-            tick = str(int(i * MAX_RATING / n_bins))
+            tick = "0" if i == 0 else f"{round(i * step):,}"
             cr.set_source_rgba(0.55, 0.55, 0.55, 1.0)
             tw = cr.text_extents(tick)[2]
             cr.move_to(x + (w - tw) / 2, height - bottom + 14)
             cr.show_text(tick)
 
-        caption = f"distribution of personal clan rating (0 – {MAX_RATING:,})"
+        caption = (
+            f"distribution of activity: none, then steps of {step:,.0f} "
+            f"up to {ACTIVITY_MAX:,}"
+        )
         cr.set_source_rgba(0.45, 0.45, 0.45, 1.0)
         tw = cr.text_extents(caption)[2]
         cr.move_to((width - tw) / 2, height - 6)
