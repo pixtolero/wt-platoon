@@ -8,6 +8,14 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - CSV export (to your home directory)
 - History: arrivals, departures, activity curves and inactivity alerts
 
+## Screenshots
+
+| Members | Overview |
+|---|---|
+| ![Members](docs/screenshots/members.png) | ![Overview](docs/screenshots/overview.png) |
+| **History** | **Squadron Battles season** |
+| ![History](docs/screenshots/history.png) | ![SRE](docs/screenshots/sre.png) |
+
 ## Requirements
 
 Python 3.10+, GTK 4.12+, libadwaita 1.5+, PyGObject, requests, Beautiful Soup.
