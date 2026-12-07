@@ -6,9 +6,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ## [Unreleased]
 
 ### Added
+- Inactivity streaks: members at zero activity show since when it was recorded, and the list header counts those at zero for N or more recorded days (setting: "Inactivity alert (days)", default 3).
 - Sort members by rating, activity, name, rank or date joined, in either order.
 
 ### Changed
+- History tab: curves show activity (average, members with activity, per member); the SRE rating curve only appears once ratings exist.
+- Discord message reports activity (members with and without activity, average, maximum); the SRE rating appears only when ratings exist.
+- Default sort is now by activity.
 - Member list highlights activity (number and progress bar). The personal rating, which only counts during SRE, is shown in the subtitle when above 0, and the low-rating flag only applies then.
 - Overview: the histogram now shows the distribution of activity (maximum 3,960), with its own bar for members with no activity. The cards show members with activity and average activity; the SRE rating card only appears when ratings exist.
 

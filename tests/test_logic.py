@@ -1,0 +1,154 @@
+"""Tests of the parsing and data logic in wt-platoon.py.
+
+GTK is replaced by a stub: only the pure functions are exercised, the
+interface itself is not."""
+import datetime as dt
+import importlib.util
+import sqlite3
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock
+
+ROOT = Path(__file__).resolve().parent.parent
+
+try:
+    import bs4
+    import requests  # noqa: F401
+except ImportError:  # CI installs them; local runs without them skip
+    bs4 = None
+
+
+def load_app():
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *a: None
+    repo = MagicMock()
+    for name in ("Dialog", "PreferencesWindow", "ApplicationWindow", "Application"):
+        setattr(repo.Adw, name, type(name, (), {}))
+    gi.repository = repo
+    sys.modules.update({"gi": gi, "gi.repository": repo})
+    spec = importlib.util.spec_from_file_location("wt_platoon_app", ROOT / "wt-platoon.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def member(name, activity, rank="Private", joined="01.02.2025", rating=0):
+    return {"name": name, "activity": activity, "personal_rating": rating,
+            "rank": rank, "joined": joined}
+
+
+def stats(activity, rating=0):
+    return {"activity": activity, "rating": rating}
+
+
+@unittest.skipIf(bs4 is None, "requests / beautifulsoup4 not installed")
+class LogicTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = load_app()
+
+    def parse(self, rows):
+        soup = bs4.BeautifulSoup(rows, "html.parser")
+        return soup
+
+    def test_parsers_read_every_member_and_role_keys(self):
+        cells = [["1", "Pixtolero", "0", "3960", "Commander", "02.10.2022"],
+                 ["2", "LeCorsair", "0", "0", "clan/sergeant", "22.10.2022"],
+                 ["3", "guga@psn", "0", "2334", "Private", "06.11.2022"]]
+        table = "<table>" + "".join(
+            "<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in cells
+        ) + "</table>"
+        flat = "".join(f"<div>{c}</div>" for r in cells for c in r)
+        for html, parser in ((table, self.app._parse_table), (flat, self.app._parse_text)):
+            got = parser(self.parse(html))
+            self.assertEqual([m["name"] for m in got], ["Pixtolero", "LeCorsair", "guga@psn"])
+            self.assertEqual(got[1]["rank"], "Sergeant")
+            self.assertEqual((got[0]["personal_rating"], got[0]["activity"]), (0, 3960))
+
+    def test_description_between_count_and_creation_date(self):
+        html = ("<div>Number of players: 3</div><p>We play SQB.<br>Mic required.</p>"
+                "<div>Date of creation: 01.01.2020</div>")
+        got = self.app._parse_description(self.parse(html))
+        self.assertEqual(got, "We play SQB.\nMic required.")
+
+    def test_sorting(self):
+        people = [member("bob", 5, "Private", "01.02.2025"),
+                  member("Alice", 5, "Commander", "30.01.2024"),
+                  member("carl", None, "Sergeant", "02.01.2026")]
+        names = lambda by, rev=False: [m["name"] for m in self.app.sort_members(people, by, rev)]
+        self.assertEqual(names("name"), ["Alice", "bob", "carl"])
+        self.assertEqual(names("name", True), ["carl", "bob", "Alice"])
+        self.assertEqual(names("activity"), ["Alice", "bob", "carl"])
+        self.assertEqual(names("rank"), ["Alice", "carl", "bob"])
+        self.assertEqual(names("joined"), ["carl", "bob", "Alice"])
+
+    def test_history_round_trip_and_daily_replacement(self):
+        db = Path(tempfile.mkdtemp()) / "h.db"
+        data = {"tag": "T", "fetched_at": "2026-12-03T10:00:00+00:00",
+                "members": [member("a", 0), member("b", 10)], "members_count": 2}
+        self.assertTrue(self.app.save_snapshot(data, db))
+        self.assertTrue(self.app.save_snapshot(data, db))  # same day: replaced
+        self.assertFalse(self.app.save_snapshot({**data, "members_count": 3}, db))
+        history = self.app.load_history("t", db)
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0][1]["b"], {"rating": 0, "activity": 10})
+        with sqlite3.connect(db) as conn:
+            self.assertEqual(conn.execute("select count(*) from snapshots").fetchone()[0], 1)
+
+    def test_roster_changes(self):
+        d = [dt.date(2026, 12, i) for i in (1, 2)]
+        history = [(d[0], {"a": stats(1)}), (d[1], {"a": stats(2), "b": stats(0)})]
+        self.assertEqual(self.app.roster_changes(history), [(d[1], ["b"], [])])
+
+    def test_inactive_since_counts_the_current_run_only(self):
+        d = [dt.date(2026, 12, i) for i in range(1, 6)]
+        history = [
+            (d[0], {"a": stats(0), "b": stats(0), "c": stats(5)}),
+            (d[1], {"a": stats(7), "b": stats(0), "c": stats(0)}),
+            (d[2], {"a": stats(0), "b": stats(0), "c": stats(0)}),
+            (d[3], {"a": stats(0), "b": stats(0), "c": stats(0)}),
+            (d[4], {"a": stats(0), "b": stats(3), "c": stats(0), "n": stats(0)}),
+        ]
+        since = self.app.inactive_since(history)
+        self.assertEqual(since, {"a": d[2], "c": d[1], "n": d[4]})
+        self.assertEqual(self.app.inactive_since([]), {})
+
+    def test_averages_ignore_zero(self):
+        members = {"a": stats(0), "b": stats(10), "c": stats(20)}
+        self.assertEqual(self.app.average_activity(members), 15)
+        self.assertEqual(self.app.active_count(members), 2)
+        self.assertIsNone(self.app.average_rating(members))
+
+    def test_discord_payload_uses_activity_and_hides_names(self):
+        data = {"name": "@everyone", "tag": "T", "members_count": 3,
+                "fetched_at": "2026-12-03T10:00:00+00:00",
+                "members": [member("Alice", 0), member("Bob", 100), member("Cy", 300)]}
+        payload = self.app.build_discord_payload(data)
+        fields = {f["name"]: f["value"] for f in payload["embeds"][0]["fields"]}
+        self.assertEqual(payload["allowed_mentions"], {"parse": []})
+        self.assertEqual((fields["With activity"], fields["No activity"], fields["Avg activity"],
+                          fields["Max activity"]), ("2", "1", "200", "300"))
+        self.assertNotIn("Avg SRE rating", fields)
+        self.assertNotIn("Alice", str(payload))
+
+    def test_discord_url_must_be_a_webhook(self):
+        with self.assertRaises(ValueError):
+            self.app.send_discord("https://example.com/api/webhooks/1/a", {})
+
+    def test_activity_histogram_has_its_own_zero_bar(self):
+        texts = []
+        cr = MagicMock()
+        cr.text_extents.return_value = (0, 0, 20, 8)
+        cr.show_text.side_effect = texts.append
+        fake = types.SimpleNamespace(data={"members": [
+            {"activity": a} for a in (0, 0, 1, 396, 397, 3960, 3600)] + [{"activity": None}]})
+        self.app.MainWindow._draw_histogram_inner(fake, cr, 800, 260)
+        self.assertEqual(texts[:4], ["2", "0", "2", "396"])  # zero bar, then 1-396
+        self.assertIn("3,960", texts)
+
+
+if __name__ == "__main__":
+    unittest.main()

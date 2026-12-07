@@ -181,9 +181,9 @@ def rounded_rect_path(cr, x, y, w, h, r):
 
 def load_config() -> dict:
     defaults = {
-        "squadron_tag": "", "min_rating": 500,
+        "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "",
-        "sort_by": "rating", "sort_reverse": False,
+        "sort_by": "activity", "sort_reverse": False,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -255,18 +255,19 @@ def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
 
 
 def load_history(tag: str, path: Path = HISTORY_DB) -> list[tuple]:
-    """[(date, {member name: personal rating}), ...], oldest first."""
+    """[(date, {name: {"rating": int|None, "activity": int|None}}), ...],
+    oldest first."""
     if not path.exists():
         return []
     days: dict[str, dict] = {}
     with closing(sqlite3.connect(path)) as db:
         rows = db.execute(
-            "SELECT s.day, m.name, m.personal_rating FROM snapshots s "
+            "SELECT s.day, m.name, m.personal_rating, m.activity FROM snapshots s "
             "JOIN member_stats m ON m.snapshot_id = s.id "
             "WHERE s.tag = ? ORDER BY s.day", (tag.lower(),)
         )
-        for day, name, rating in rows:
-            days.setdefault(day, {})[name] = rating
+        for day, name, rating, activity in rows:
+            days.setdefault(day, {})[name] = {"rating": rating, "activity": activity}
     return [(dt.date.fromisoformat(d), members) for d, members in days.items()]
 
 
@@ -281,9 +282,42 @@ def roster_changes(history: list[tuple]) -> list[tuple]:
     return changes[::-1]
 
 
+def _mean(values) -> float | None:
+    values = [v for v in values if v]  # zero / missing do not count
+    return sum(values) / len(values) if values else None
+
+
+def average_activity(members: dict):
+    """Mean activity of the members that have some."""
+    return _mean(m["activity"] for m in members.values())
+
+
 def average_rating(members: dict):
-    ratings = [r for r in members.values() if r]
-    return sum(ratings) / len(ratings) if ratings else None
+    return _mean(m["rating"] for m in members.values())
+
+
+def active_count(members: dict) -> int:
+    return sum(1 for m in members.values() if m["activity"])
+
+
+def inactive_since(history: list[tuple]) -> dict:
+    """{name: first recorded day of the current run of zero activity}, for the
+    members at zero in the latest snapshot. A day without a snapshot is not
+    guessed: the run starts at the first recorded zero."""
+    since: dict = {}
+    if not history:
+        return since
+    for name, stats in history[-1][1].items():
+        if stats["activity"] != 0:
+            continue
+        start = history[-1][0]
+        for day, members in reversed(history[:-1]):
+            earlier = members.get(name)
+            if earlier is None or earlier["activity"] != 0:
+                break
+            start = day
+        since[name] = start
+    return since
 
 
 def draw_line_chart(cr, width, height, points):
@@ -605,20 +639,22 @@ DISCORD_WEBHOOK_RE = re.compile(
 def build_discord_payload(data: dict) -> dict:
     """General stats only: no member names are sent."""
     members = data["members"]
-    ratings = [m["personal_rating"] for m in members
-               if m["personal_rating"] is not None]
-    active = sum(1 for r in ratings if r > 0)
-    average = sum(r for r in ratings if r > 0) / active if active else 0
+    activities = [m["activity"] for m in members if m["activity"] is not None]
+    active = [a for a in activities if a > 0]
     ranks = "\n".join(
         f"{rank}: {sum(1 for m in members if m['rank'] == rank)}" for rank in RANKS
     )
     fields = [
         ("Members", str(data["members_count"])),
-        ("Active this season", str(active)),
-        ("Avg personal rating", f"{average:,.0f}"),
-        ("Best personal rating", f"{max(ratings, default=0):,}"),
-        ("Ranks", ranks),
+        ("With activity", str(len(active))),
+        ("No activity", str(len(activities) - len(active))),
+        ("Avg activity", f"{sum(active) / len(active):,.0f}" if active else "0"),
+        ("Max activity", f"{max(active, default=0):,}"),
     ]
+    ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
+    if ratings:  # personal rating only counts during SRE
+        fields.append(("Avg SRE rating", f"{sum(ratings) / len(ratings):,.0f}"))
+    fields.append(("Ranks", ranks))
     return {
         "allowed_mentions": {"parse": []},  # web text must never ping anyone
         "embeds": [{
@@ -735,7 +771,15 @@ class SettingsDialog(Adw.PreferencesWindow):
             "Members at or below this personal clan rating are flagged."
         )
         self.min_rating.set_value(float(app_window.cfg["min_rating"]))
+        self.inactive_days = Adw.SpinRow.new_with_range(1, 30, 1)
+        self.inactive_days.set_title("Inactivity alert (days)")
+        self.inactive_days.set_subtitle(
+            "Members at zero activity for this many recorded days are counted "
+            "in the list header."
+        )
+        self.inactive_days.set_value(float(app_window.cfg["inactive_days"]))
         group.add(self.tag_row)
+        group.add(self.inactive_days)
         group.add(self.min_rating)
 
         discord_group = Adw.PreferencesGroup(
@@ -756,6 +800,7 @@ class SettingsDialog(Adw.PreferencesWindow):
 
         self.tag_row.connect("apply", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
+        self.inactive_days.connect("changed", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_close(self, *args):
@@ -765,6 +810,7 @@ class SettingsDialog(Adw.PreferencesWindow):
     def _on_apply(self, *args):
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
+        self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         save_config(self.app_window.cfg)
 
@@ -961,6 +1007,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         # --- history page ---------------------------------------------------- #
         self.history = []
+        self.history_error = ""
         history_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
 
         def heading(text):
@@ -986,13 +1033,16 @@ class MainWindow(Adw.ApplicationWindow):
         self.changes_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.changes_list.set_css_classes(["boxed-list"])
         history_inner.append(self.changes_list)
-        heading("Average personal rating")
+        heading("Average activity (members with activity)")
         self.avg_chart = chart(lambda: [
-            (d, average_rating(m)) for d, m in self._season_history()])
+            (d, average_activity(m)) for d, m in self.history])
+        heading("Members with activity")
+        self.active_chart = chart(lambda: [
+            (d, active_count(m)) for d, m in self.history])
         heading("Members")
         self.count_chart = chart(lambda: [
-            (d, len(m)) for d, m in self._season_history()])
-        heading("Rating of one member")
+            (d, len(m)) for d, m in self.history])
+        heading("Activity of one member")
         self.member_pick = Gtk.DropDown.new_from_strings([])
         self.member_pick.set_expression(
             Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
@@ -1001,6 +1051,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.member_chart = chart(self._member_points)
         self.member_pick.connect(
             "notify::selected", lambda *_: self.member_chart.queue_draw())
+        # personal rating only counts during SRE: shown once ratings exist
+        self.rating_heading = Gtk.Label(
+            label="Average SRE rating (current season)", xalign=0.0)
+        self.rating_heading.set_css_classes(["heading"])
+        history_inner.append(self.rating_heading)
+        self.rating_chart = chart(lambda: [
+            (d, average_rating(m)) for d, m in self._season_history()])
+        self.rating_card = self.rating_chart.get_parent()
 
         history_page = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL,
@@ -1155,10 +1213,6 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_data(self, data: dict):
         self.banner.set_revealed(False)
         self.data = data
-        self.refresh_rank_legend()
-        self.render_members(self.search.get_text().lower())
-        self.render_overview()
-        self.view_stack.set_visible_child_name("members")
         note = ""
         try:
             if not save_snapshot(data):
@@ -1166,7 +1220,12 @@ class MainWindow(Adw.ApplicationWindow):
         except (OSError, sqlite3.Error) as exc:
             print(f"Could not save history: {exc}")
             note = " Could not save history."
+        self._reload_history()  # includes today's snapshot
+        self.refresh_rank_legend()
+        self.render_members(self.search.get_text().lower())
+        self.render_overview()
         self.render_history()
+        self.view_stack.set_visible_child_name("members")
         self.show_toast(f"Loaded {len(data['members'])} members.{note}")
         return GLib.SOURCE_REMOVE
 
@@ -1257,21 +1316,32 @@ class MainWindow(Adw.ApplicationWindow):
         flagged_count = sum(1 for m in rows if (m["personal_rating"] or 0) <= low)
 
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
+        since = inactive_since(self.history)
+        today = self.history[-1][0] if self.history else None
+        limit = int(self.cfg["inactive_days"])
+        long_count = sum(
+            1 for m in rows
+            if m["name"] in since and (today - since[m["name"]]).days + 1 >= limit
+        )
         filter_note = f" · rank: {RANK_LABELS[self.rank_filter]}" \
             if self.rank_filter else ""
         low_note = f" · {flagged_count} at or below rating {low}" if sre_active else ""
         header = Adw.ActionRow(
             title=(f"{len(rows)} shown{filter_note}{low_note} · "
-                   f"{inactive_count} with no activity")
+                   f"{inactive_count} with no activity"
+                   + (f" ({long_count} for {limit}+ days)" if inactive_count else ""))
         )
         self.members_list.append(header)
 
         for m in rows:
-            self.members_list.append(self.build_member_row(m, low, sre_active))
+            self.members_list.append(
+                self.build_member_row(m, low, sre_active, since.get(m["name"]), today)
+            )
 
 
     def build_member_row(
-        self, m: dict, low: int, sre_active: bool = False
+        self, m: dict, low: int, sre_active: bool = False,
+        zero_since: dt.date | None = None, today: dt.date | None = None,
     ) -> Adw.ActionRow:
         rating = m["personal_rating"]
         row = Adw.ActionRow(title=m["name"])
@@ -1285,7 +1355,12 @@ class MainWindow(Adw.ApplicationWindow):
         activity = m["activity"]
         # the personal rating only counts during SRE: hide it while it is 0
         sre = f" · SRE rating {rating:,}" if rating else ""
-        alert = "\n⚠ No activity" if activity == 0 else ""
+        alert = ""
+        if activity == 0:
+            alert = "\n⚠ No activity"
+            if zero_since and today and zero_since < today:
+                days = (today - zero_since).days + 1
+                alert += f" · recorded since {fmt_day_month_abbr(zero_since)} ({days} days)"
         row.set_subtitle(f"{m['rank']} · joined {m['joined']}{sre}{alert}")
 
         # right side: rating value + progress bar
@@ -1475,21 +1550,28 @@ class MainWindow(Adw.ApplicationWindow):
         if item is None:
             return []
         name = item.get_string()
-        return [(d, m.get(name)) for d, m in self._season_history()]
+        return [(d, (m.get(name) or {}).get("activity")) for d, m in self.history]
+
+    def _reload_history(self):
+        """Read the history of the shown squadron into self.history."""
+        try:
+            self.history = load_history(self.data["tag"]) if self.data else []
+            self.history_error = ""
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.history = []
+            self.history_error = f"Could not read history: {exc}"
 
     def render_history(self):
         if not self.data:
             return
-        try:
-            self.history = load_history(self.data["tag"])
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            self.history = []
-            self.history_note.set_text(f"Could not read history: {exc}")
+        self._reload_history()
+        if self.history_error:
+            self.history_note.set_text(self.history_error)
         else:
-            scope = "current season" if self.schedule else "all records"
-            self.history_note.set_text(
-                f"{len(self.history)} day(s) recorded · curves show the {scope}"
-            )
+            self.history_note.set_text(f"{len(self.history)} day(s) recorded")
+        has_rating = any(average_rating(m) for _, m in self._season_history())
+        self.rating_heading.set_visible(has_rating)
+        self.rating_card.set_visible(has_rating)
 
         child = self.changes_list.get_first_child()
         while child:
@@ -1516,7 +1598,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.member_pick.set_model(Gtk.StringList.new(names))
         if selected in names:
             self.member_pick.set_selected(names.index(selected))
-        for area in (self.avg_chart, self.count_chart, self.member_chart):
+        for area in (self.avg_chart, self.active_chart, self.count_chart,
+                     self.member_chart, self.rating_chart):
             area.queue_draw()
 
     # ---- SRE / season schedule --------------------------------------------- #

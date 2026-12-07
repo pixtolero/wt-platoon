@@ -21,6 +21,8 @@ jobs:
         run: |
           python -m py_compile wt-platoon.py scripts/release.py
           bash -n install.sh
+      - name: Test dependencies
+        run: pip install requests beautifulsoup4
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Version / changelog consistency
