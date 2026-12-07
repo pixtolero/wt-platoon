@@ -635,3 +635,34 @@ CATALOG["ru"] = {
     "Could not parse season dates from title: {title}": "Не удалось разобрать даты сезона в заголовке: {title}",
     "RSS feed has no item": "В RSS-ленте нет записей",
 }
+
+CATALOG["fr"].update({
+    'About WT-Platoon': 'À propos de WT-Platoon',
+    'War Thunder squadron manager': "Gestionnaire d'escadron War Thunder",
+    'Squadron data comes from the public pages of warthunder.com. Everything is stored on your computer.': "Les données de l'escadron proviennent des pages publiques de warthunder.com. Tout est stocké sur votre ordinateur.",
+    'Unofficial tool, not affiliated with Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.': 'Outil non officiel, non affilié à Gaijin Entertainment. War Thunder est une marque de Gaijin Entertainment.',
+})
+CATALOG["es"].update({
+    'About WT-Platoon': 'Acerca de WT-Platoon',
+    'War Thunder squadron manager': 'Gestor de escuadrón de War Thunder',
+    'Squadron data comes from the public pages of warthunder.com. Everything is stored on your computer.': 'Los datos del escuadrón provienen de las páginas públicas de warthunder.com. Todo se guarda en tu ordenador.',
+    'Unofficial tool, not affiliated with Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.': 'Herramienta no oficial, sin relación con Gaijin Entertainment. War Thunder es una marca de Gaijin Entertainment.',
+})
+CATALOG["it"].update({
+    'About WT-Platoon': 'Informazioni su WT-Platoon',
+    'War Thunder squadron manager': 'Gestore di squadrone per War Thunder',
+    'Squadron data comes from the public pages of warthunder.com. Everything is stored on your computer.': 'I dati dello squadrone provengono dalle pagine pubbliche di warthunder.com. Tutto è salvato sul tuo computer.',
+    'Unofficial tool, not affiliated with Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.': 'Strumento non ufficiale, non affiliato a Gaijin Entertainment. War Thunder è un marchio di Gaijin Entertainment.',
+})
+CATALOG["de"].update({
+    'About WT-Platoon': 'Über WT-Platoon',
+    'War Thunder squadron manager': 'Staffelverwaltung für War Thunder',
+    'Squadron data comes from the public pages of warthunder.com. Everything is stored on your computer.': 'Die Staffeldaten stammen von den öffentlichen Seiten von warthunder.com. Alles wird auf deinem Computer gespeichert.',
+    'Unofficial tool, not affiliated with Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.': 'Inoffizielles Werkzeug, nicht mit Gaijin Entertainment verbunden. War Thunder ist eine Marke von Gaijin Entertainment.',
+})
+CATALOG["ru"].update({
+    'About WT-Platoon': 'О программе WT-Platoon',
+    'War Thunder squadron manager': 'Менеджер полка War Thunder',
+    'Squadron data comes from the public pages of warthunder.com. Everything is stored on your computer.': 'Данные полка берутся с публичных страниц warthunder.com. Всё хранится на вашем компьютере.',
+    'Unofficial tool, not affiliated with Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.': 'Неофициальный инструмент, не связан с Gaijin Entertainment. War Thunder — торговая марка Gaijin Entertainment.',
+})

@@ -886,8 +886,13 @@ class MainWindow(Adw.ApplicationWindow):
         discord_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_send_discord())
         )
+        about_action = Gtk.Button(label=tr("About WT-Platoon"))
+        about_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.show_about())
+        )
         prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
+        prefs_box.append(about_action)
         popover.set_child(prefs_box)
         btn_prefs.set_popover(popover)
 
@@ -1201,6 +1206,44 @@ class MainWindow(Adw.ApplicationWindow):
     def show_welcome(self):
         WelcomeDialog(self).present(self)
         return GLib.SOURCE_REMOVE
+
+    def show_about(self):
+        """About dialog: version, licence, links, data locations, versions."""
+        adw_version = f"{Adw.get_major_version()}.{Adw.get_minor_version()}.{Adw.get_micro_version()}"
+        gtk_version = f"{Gtk.get_major_version()}.{Gtk.get_minor_version()}.{Gtk.get_micro_version()}"
+        debug_info = "\n".join([
+            f"WT-Platoon {__version__}",
+            f"Python {sys.version.split()[0]}",
+            f"GTK {gtk_version}",
+            f"libadwaita {adw_version}",
+            f"Configuration: {CONFIG_FILE}",
+            f"History: {HISTORY_DB}",
+        ])
+        comments = "\n\n".join([
+            tr("War Thunder squadron manager"),
+            tr("Squadron data comes from the public pages of warthunder.com. "
+               "Everything is stored on your computer."),
+            tr("Unofficial tool, not affiliated with Gaijin Entertainment. "
+               "War Thunder is a trademark of Gaijin Entertainment."),
+        ])
+        kwargs = dict(
+            application_name="WT-Platoon",
+            application_icon=APP_ID,
+            version=__version__,
+            developer_name="pixtolero",
+            developers=["pixtolero https://github.com/pixtolero"],
+            copyright="© 2026 pixtolero",
+            license_type=Gtk.License.MIT_X11,
+            website="https://github.com/pixtolero/wt-platoon",
+            issue_url="https://github.com/pixtolero/wt-platoon/issues",
+            comments=comments,
+            debug_info=debug_info,
+            debug_info_filename="wt-platoon-debug.txt",
+        )
+        if hasattr(Adw, "AboutDialog"):  # libadwaita >= 1.5
+            Adw.AboutDialog(**kwargs).present(self)
+        else:
+            Adw.AboutWindow(transient_for=self, modal=True, **kwargs).present()
 
     def open_settings(self, *args):
         SettingsDialog(self).present()
