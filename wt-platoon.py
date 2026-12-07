@@ -34,6 +34,9 @@ from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from translations import LANGUAGES, N_, month_names, set_language, tr  # noqa: E402
+
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
@@ -63,13 +66,13 @@ SEASON_FEED_SEARCH = (
 
 DATE_RE = re.compile(r"\d{2}\.\d{2}\.\d{4}")
 RANKS = ["Commander", "Deputy", "Officer", "Sergeant", "Private"]
-RANK_LABELS = {
-    "Commander": "Commander",
-    "Deputy": "Deputy",
-    "Officer": "Officer",
-    "Sergeant": "Sergeant",
-    "Private": "Private",
-}
+
+
+def rank_label(rank: str) -> str:
+    """Translated rank name (unknown ranks are shown as the site gives them)."""
+    return tr(rank)
+
+
 JUNK_LINE_RE = re.compile(
     r"(?i)(squadron rating|personal clan|date of entry|clan stat|leaderboard"
     r"|number of players|\(rb\)|^n/a$)"
@@ -79,27 +82,20 @@ DESCRIPTION_END_RE = re.compile(
 )
 ACTIVITY_MAX = 3960  # maximum activity in the game
 
-# Locale-independent English month names — strftime('%B'/'%b') depends on
-# the system locale (fr_FR on the author's machine) and would leak French
-# into this English-language UI, so we format dates ourselves.
-MONTHS_EN = ["January", "February", "March", "April", "May", "June",
-             "July", "August", "September", "October", "November", "December"]
-MONTHS_ABBR_EN = [m[:3] for m in MONTHS_EN]
-
-
 def fmt_day(date: dt.date) -> str:
-    """e.g. '03 December 2026' (long English month, no locale dependency)."""
-    return f"{date.day:02d} {MONTHS_EN[date.month - 1]} {date.year}"
+    """e.g. '03 December 2026'. Months come from our own tables, not the system
+    locale (strftime would follow LC_TIME instead of the chosen language)."""
+    return f"{date.day:02d} {month_names()[date.month - 1]} {date.year}"
 
 
 def fmt_day_abbr(date: dt.date) -> str:
     """e.g. '03 Dec 2026'."""
-    return f"{date.day:02d} {MONTHS_ABBR_EN[date.month - 1]} {date.year}"
+    return f"{date.day:02d} {month_names(True)[date.month - 1]} {date.year}"
 
 
 def fmt_day_month_abbr(date: dt.date) -> str:
     """e.g. '03 Dec' (no year)."""
-    return f"{date.day:02d} {MONTHS_ABBR_EN[date.month - 1]}"
+    return f"{date.day:02d} {month_names(True)[date.month - 1]}"
 
 
 # "1 week мах BR 14.7 (01.11 — 08.11)" — note: 'мах' is Cyrillic on the forum
@@ -183,7 +179,7 @@ def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "",
-        "sort_by": "activity", "sort_reverse": False,
+        "sort_by": "activity", "sort_reverse": False, "language": "auto",
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -327,7 +323,7 @@ def draw_line_chart(cr, width, height, points):
     cr.set_source_rgba(0.55, 0.55, 0.55, 1.0)
     if not values:
         cr.move_to(12, height / 2)
-        cr.show_text("No data yet")
+        cr.show_text(tr("No data yet"))
         return
     left, right, top, bottom = 56, 16, 16, 28
     low, high = min(values), max(values)
@@ -402,8 +398,8 @@ def _parse_table(soup: BeautifulSoup) -> list[dict]:
       [#, nickname, personal clan rating, activity, rank, date of entry]
     """
     members = []
-    for tr in soup.select("tr"):
-        tds = tr.find_all("td")
+    for table_row in soup.select("tr"):
+        tds = table_row.find_all("td")
         if len(tds) < 5:
             continue
         cells = [td.get_text(" ", strip=True) for td in tds]
@@ -520,8 +516,9 @@ def fetch_squadron(tag: str) -> dict:
         except Exception:
             pass
         raise ValueError(
-            f"No members parsed (HTTP {resp.status_code}, "
-            f"{len(resp.content)} bytes). Raw page saved to {DEBUG_HTML}."
+            tr("No members parsed (HTTP {status}, {size} bytes). "
+               "Raw page saved to {path}.", status=resp.status_code,
+               size=len(resp.content), path=DEBUG_HTML)
         )
 
     page_text = soup.get_text(" ", strip=True)
@@ -578,13 +575,14 @@ def fetch_season_schedule() -> dict:
     root = ET.fromstring(resp.content)
     item = root.find("channel/item")
     if item is None:
-        raise ValueError("RSS feed has no item")
+        raise ValueError(tr("RSS feed has no item"))
     title = (item.findtext("title") or "").strip()
     description = (item.findtext("description") or "").strip()
 
     tm = TITLE_DATES_RE.search(title)
     if not tm:
-        raise ValueError(f"Could not parse season dates from title: {title!r}")
+        raise ValueError(
+            tr("Could not parse season dates from title: {title}", title=repr(title)))
     start_d, start_m = (int(x) for x in tm.group(1).split("."))
     end_d, end_m, end_y = (int(x) for x in tm.group(2).split("."))
     start_y = end_y if start_m <= end_m else end_y - 1
@@ -642,19 +640,20 @@ def build_discord_payload(data: dict) -> dict:
     activities = [m["activity"] for m in members if m["activity"] is not None]
     active = [a for a in activities if a > 0]
     ranks = "\n".join(
-        f"{rank}: {sum(1 for m in members if m['rank'] == rank)}" for rank in RANKS
+        f"{rank_label(rank)}: {sum(1 for m in members if m['rank'] == rank)}"
+        for rank in RANKS
     )
     fields = [
-        ("Members", str(data["members_count"])),
-        ("With activity", str(len(active))),
-        ("No activity", str(len(activities) - len(active))),
-        ("Avg activity", f"{sum(active) / len(active):,.0f}" if active else "0"),
-        ("Max activity", f"{max(active, default=0):,}"),
+        (tr("Members"), str(data["members_count"])),
+        (tr("With activity"), str(len(active))),
+        (tr("No activity"), str(len(activities) - len(active))),
+        (tr("Avg activity"), f"{sum(active) / len(active):,.0f}" if active else "0"),
+        (tr("Max activity"), f"{max(active, default=0):,}"),
     ]
     ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
     if ratings:  # personal rating only counts during SRE
-        fields.append(("Avg SRE rating", f"{sum(ratings) / len(ratings):,.0f}"))
-    fields.append(("Ranks", ranks))
+        fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
+    fields.append((tr("Ranks"), ranks))
     return {
         "allowed_mentions": {"parse": []},  # web text must never ping anyone
         "embeds": [{
@@ -670,19 +669,27 @@ def build_discord_payload(data: dict) -> dict:
 def send_discord(webhook: str, data: dict) -> None:
     """Post the stats. Errors never contain the webhook URL (it is a secret)."""
     if not DISCORD_WEBHOOK_RE.fullmatch(webhook):
-        raise ValueError("Invalid Discord webhook URL.")
+        raise ValueError(tr("Invalid Discord webhook URL."))
     try:
         resp = requests.post(webhook, json=build_discord_payload(data),
                              timeout=20, allow_redirects=False)
     except requests.RequestException:
-        raise ValueError("Could not reach Discord.") from None
+        raise ValueError(tr("Could not reach Discord.")) from None
     if not 200 <= resp.status_code < 300:
-        raise ValueError(f"Discord refused the message (HTTP {resp.status_code}).")
+        raise ValueError(
+            tr("Discord refused the message (HTTP {status}).", status=resp.status_code))
 
 
 # --------------------------------------------------------------------------- #
 # First-run welcome dialog                                                    #
 # --------------------------------------------------------------------------- #
+
+WELCOME_TEXT = N_(
+    "Enter your squadron tag below — it's the short identifier shown in "
+    "brackets in War Thunder (e.g. PIXTO).\n"
+    "Data is fetched from the public page on warthunder.com."
+)
+
 
 class WelcomeDialog(Adw.Dialog):
     """Shown at startup when no squadron tag is configured yet."""
@@ -690,7 +697,7 @@ class WelcomeDialog(Adw.Dialog):
     def __init__(self, app_window: "MainWindow"):
         super().__init__()
         self.app_window = app_window
-        self.set_title("Welcome to WT-Platoon")
+        self.set_title(tr("Welcome to WT-Platoon"))
         self.set_child(self._build_content())
         self.set_follows_content_size(True)
 
@@ -699,23 +706,23 @@ class WelcomeDialog(Adw.Dialog):
         header.add_css_class("flat")
 
         heading = Gtk.Label()
+        esc = GLib.markup_escape_text
         heading.set_markup(
-            "<span size='x-large' weight='bold'>Welcome to WT-Platoon</span>\n"
-            "<span alpha='70%'>Enter your squadron tag below — it's the short\n"
-            "identifier shown in brackets in War Thunder (e.g. PIXTO).\n"
-            "Data is fetched from the public page on warthunder.com.</span>"
+            f"<span size='x-large' weight='bold'>"
+            f"{esc(tr('Welcome to WT-Platoon'))}</span>\n"
+            f"<span alpha='70%'>{esc(tr(WELCOME_TEXT))}</span>"
         )
         heading.set_justify(Gtk.Justification.CENTER)
         heading.set_margin_top(18)
         heading.set_margin_bottom(6)
 
-        self.tag_row = Adw.EntryRow(title="Squadron tag")
+        self.tag_row = Adw.EntryRow(title=tr("Squadron tag"))
         self.tag_row.set_show_apply_button(True)
 
         group = Adw.PreferencesGroup(margin_top=12, margin_bottom=6)
         group.add(self.tag_row)
 
-        btn = Gtk.Button(label="Save and fetch squadron")
+        btn = Gtk.Button(label=tr("Save and fetch squadron"))
         btn.set_css_classes(["pill", "suggested-action"])
         btn.set_margin_top(12)
         btn.set_margin_bottom(24)
@@ -758,24 +765,24 @@ class SettingsDialog(Adw.PreferencesWindow):
         super().__init__(transient_for=app_window, modal=True)
         self.app_window = app_window
 
-        page = Adw.PreferencesPage(title="General")
+        page = Adw.PreferencesPage(title=tr("General"))
         group = Adw.PreferencesGroup(
-            title="Squadron",
-            description="Public tag used to fetch data from warthunder.com.",
+            title=tr("Squadron"),
+            description=tr("Public tag used to fetch data from warthunder.com."),
         )
-        self.tag_row = Adw.EntryRow(title="Squadron tag")
+        self.tag_row = Adw.EntryRow(title=tr("Squadron tag"))
         self.tag_row.set_text(app_window.cfg["squadron_tag"])
         self.min_rating = Adw.SpinRow.new_with_range(0, 10000, 50)
-        self.min_rating.set_title("Low personal rating threshold")
+        self.min_rating.set_title(tr("Low personal rating threshold"))
         self.min_rating.set_subtitle(
-            "Members at or below this personal clan rating are flagged."
+            tr("Members at or below this personal clan rating are flagged.")
         )
         self.min_rating.set_value(float(app_window.cfg["min_rating"]))
         self.inactive_days = Adw.SpinRow.new_with_range(1, 30, 1)
-        self.inactive_days.set_title("Inactivity alert (days)")
+        self.inactive_days.set_title(tr("Inactivity alert (days)"))
         self.inactive_days.set_subtitle(
-            "Members at zero activity for this many recorded days are counted "
-            "in the list header."
+            tr("Members at zero activity for this many recorded days are "
+               "counted in the list header.")
         )
         self.inactive_days.set_value(float(app_window.cfg["inactive_days"]))
         group.add(self.tag_row)
@@ -783,24 +790,39 @@ class SettingsDialog(Adw.PreferencesWindow):
         group.add(self.min_rating)
 
         discord_group = Adw.PreferencesGroup(
-            title="Discord (optional)",
-            description=(
+            title=tr("Discord (optional)"),
+            description=tr(
                 "Webhook URL of the channel that receives the squadron stats. "
                 "Keep it private. Nothing is sent until you choose "
                 "“Send stats to Discord” in the menu."
             ),
         )
-        self.discord_row = Adw.PasswordEntryRow(title="Webhook URL")
+        self.discord_row = Adw.PasswordEntryRow(title=tr("Webhook URL"))
         self.discord_row.set_text(app_window.cfg.get("discord_webhook", ""))
         discord_group.add(self.discord_row)
 
+        language_group = Adw.PreferencesGroup()
+        self.language_codes = ["auto", *LANGUAGES]
+        self.language_row = Adw.ComboRow(
+            title=tr("Language"),
+            subtitle=tr("Restart the app to apply the language."),
+        )
+        self.language_row.set_model(Gtk.StringList.new(
+            [tr("Automatic"), *LANGUAGES.values()]))
+        chosen = app_window.cfg.get("language", "auto")
+        self.language_row.set_selected(
+            self.language_codes.index(chosen) if chosen in self.language_codes else 0)
+        language_group.add(self.language_row)
+
         page.add(group)
+        page.add(language_group)
         page.add(discord_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
         self.inactive_days.connect("changed", self._on_apply)
+        self.language_row.connect("notify::selected", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_close(self, *args):
@@ -812,6 +834,8 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
+        self.app_window.cfg["language"] = self.language_codes[
+            self.language_row.get_selected()]
         save_config(self.app_window.cfg)
 
 
@@ -823,6 +847,7 @@ class MainWindow(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=APP_NAME)
         self.cfg = load_config()
+        set_language(self.cfg["language"])  # before any widget text is built
         self.data = None
         self.schedule = None
         self.rank_filter: str | None = None   # active rank chip filter
@@ -836,7 +861,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
         self.toast_overlay = Adw.ToastOverlay()
-        self.banner = Adw.Banner(button_label="Open settings")
+        self.banner = Adw.Banner(button_label=tr("Open settings"))
         self.banner.connect("button-clicked", lambda *_: self.open_settings())
 
         self.view_stack = Adw.ViewStack()
@@ -845,9 +870,9 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
         header = Adw.HeaderBar(title_widget=switcher)
-        btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text="Refresh")
+        btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Refresh"))
         btn_refresh.connect("clicked", self.on_refresh)
-        btn_csv = Gtk.Button(icon_name="document-save-symbolic", tooltip_text="Export CSV")
+        btn_csv = Gtk.Button(icon_name="document-save-symbolic", tooltip_text=tr("Export CSV"))
         btn_csv.connect("clicked", self.on_export_csv)
         btn_prefs = Gtk.MenuButton(icon_name="open-menu-symbolic")
         popover = Gtk.PopoverMenu()
@@ -855,9 +880,9 @@ class MainWindow(Adw.ApplicationWindow):
             orientation=Gtk.Orientation.VERTICAL, margin_top=6,
             margin_bottom=6, margin_start=6, margin_end=6,
         )
-        prefs_action = Gtk.Button(label="Preferences…")
+        prefs_action = Gtk.Button(label=tr("Preferences…"))
         prefs_action.connect("clicked", lambda *_: self.open_settings())
-        discord_action = Gtk.Button(label="Send stats to Discord")
+        discord_action = Gtk.Button(label=tr("Send stats to Discord"))
         discord_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_send_discord())
         )
@@ -872,7 +897,7 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(header)
 
-        self.search = Gtk.SearchEntry(placeholder_text="Filter members…")
+        self.search = Gtk.SearchEntry(placeholder_text=tr("Filter members…"))
         self.search.connect("search-changed", self.on_search_changed)
 
         # rank colour legend (clickable: filters the member list by rank)
@@ -885,16 +910,16 @@ class MainWindow(Adw.ApplicationWindow):
         members_inner.append(self.search)
 
         sort_box = Gtk.Box(spacing=6)
-        sort_box.append(Gtk.Label(label="Sort by"))
+        sort_box.append(Gtk.Label(label=tr("Sort by")))
         sort_ids = list(SORT_OPTIONS)
         sort_pick = Gtk.DropDown.new_from_strings(
-            [SORT_OPTIONS[i][0] for i in sort_ids])
+            [tr(SORT_OPTIONS[i][0]) for i in sort_ids])
         if self.cfg["sort_by"] in sort_ids:
             sort_pick.set_selected(sort_ids.index(self.cfg["sort_by"]))
         sort_box.append(sort_pick)
         sort_reverse = Gtk.ToggleButton(
             icon_name="view-sort-descending-symbolic",
-            tooltip_text="Reverse order",
+            tooltip_text=tr("Reverse order"),
             active=bool(self.cfg["sort_reverse"]),
         )
         sort_box.append(sort_reverse)
@@ -1029,20 +1054,20 @@ class MainWindow(Adw.ApplicationWindow):
         self.history_note = Gtk.Label(xalign=0.0, wrap=True)
         self.history_note.set_css_classes(["dim-label", "caption"])
         history_inner.append(self.history_note)
-        heading("Arrivals and departures")
+        heading(tr("Arrivals and departures"))
         self.changes_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.changes_list.set_css_classes(["boxed-list"])
         history_inner.append(self.changes_list)
-        heading("Average activity (members with activity)")
+        heading(tr("Average activity (members with activity)"))
         self.avg_chart = chart(lambda: [
             (d, average_activity(m)) for d, m in self.history])
-        heading("Members with activity")
+        heading(tr("Members with activity"))
         self.active_chart = chart(lambda: [
             (d, active_count(m)) for d, m in self.history])
-        heading("Members")
+        heading(tr("Members"))
         self.count_chart = chart(lambda: [
             (d, len(m)) for d, m in self.history])
-        heading("Activity of one member")
+        heading(tr("Activity of one member"))
         self.member_pick = Gtk.DropDown.new_from_strings([])
         self.member_pick.set_expression(
             Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
@@ -1053,7 +1078,7 @@ class MainWindow(Adw.ApplicationWindow):
             "notify::selected", lambda *_: self.member_chart.queue_draw())
         # personal rating only counts during SRE: shown once ratings exist
         self.rating_heading = Gtk.Label(
-            label="Average SRE rating (current season)", xalign=0.0)
+            label=tr("Average SRE rating (current season)"), xalign=0.0)
         self.rating_heading.set_css_classes(["heading"])
         history_inner.append(self.rating_heading)
         self.rating_chart = chart(lambda: [
@@ -1069,20 +1094,20 @@ class MainWindow(Adw.ApplicationWindow):
         history_scroll = Gtk.ScrolledWindow(child=history_page, vexpand=True)
 
         self.view_stack.add_titled_with_icon(
-            members_scroll, "members", "Members",
+            members_scroll, "members", tr("Members"),
             icon_name="system-users-symbolic",
         )
         self.view_stack.add_titled_with_icon(
-            overview_scroll, "overview", "Overview",
+            overview_scroll, "overview", tr("Overview"),
             icon_name="chart-bar-symbolic",
         )
         self.view_stack.add_titled_with_icon(
-            sre_scroll, "sre", "SRE",
+            sre_scroll, "sre", tr("SRE"),
             icon_name="x-office-calendar-symbolic",
         )
 
         self.view_stack.add_titled_with_icon(
-            history_scroll, "history", "History",
+            history_scroll, "history", tr("History"),
             icon_name="document-open-recent-symbolic",
         )
 
@@ -1144,9 +1169,9 @@ class MainWindow(Adw.ApplicationWindow):
             chip.set_has_frame(False)
             chip.set_css_classes(["rank-legend-chip"])
             chip.set_tooltip_text(
-                f"Filter by {RANK_LABELS[rank]}"
+                tr("Filter by {rank}", rank=rank_label(rank))
                 if self.rank_filter != rank
-                else "Clear rank filter"
+                else tr("Clear rank filter")
             )
             inner = Gtk.Box(
                 orientation=Gtk.Orientation.HORIZONTAL, spacing=6,
@@ -1154,9 +1179,9 @@ class MainWindow(Adw.ApplicationWindow):
             )
             inner.append(self.build_rank_dot(rank))
             label = Gtk.Label(
-                label=f"{RANK_LABELS[rank]} ({counts[rank]})"
+                label=f"{rank_label(rank)} ({counts[rank]})"
                 if self.data
-                else RANK_LABELS[rank]
+                else rank_label(rank)
             )
             inner.append(label)
             chip.set_child(inner)
@@ -1185,7 +1210,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not tag:
             self.show_welcome()
             return GLib.SOURCE_REMOVE
-        self.banner.set_title(f"Fetching squadron '{tag}'…")
+        self.banner.set_title(tr("Fetching squadron '{tag}'…", tag=tag))
         self.banner.set_revealed(True)
         threading.Thread(target=self._fetch_worker, args=(tag,), daemon=True).start()
         return GLib.SOURCE_REMOVE
@@ -1216,17 +1241,17 @@ class MainWindow(Adw.ApplicationWindow):
         note = ""
         try:
             if not save_snapshot(data):
-                note = " Incomplete list: not saved to history."
+                note = " " + tr("Incomplete list: not saved to history.")
         except (OSError, sqlite3.Error) as exc:
             print(f"Could not save history: {exc}")
-            note = " Could not save history."
+            note = " " + tr("Could not save history.")
         self._reload_history()  # includes today's snapshot
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
         self.render_overview()
         self.render_history()
         self.view_stack.set_visible_child_name("members")
-        self.show_toast(f"Loaded {len(data['members'])} members.{note}")
+        self.show_toast(tr("Loaded {count} members.", count=len(data["members"])) + note)
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str):
@@ -1241,14 +1266,14 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _on_schedule_error(self, message: str):
-        self.sre_title.set_text("SRE — season schedule unavailable")
+        self.sre_title.set_text(tr("SRE — season schedule unavailable"))
         self.sre_updated.set_text(message[:200])
         child = self.sre_weeks_list.get_first_child()
         while child:
             nxt = child.get_next_sibling()
             self.sre_weeks_list.remove(child)
             child = nxt
-        err = Adw.ActionRow(title="Could not load the season schedule")
+        err = Adw.ActionRow(title=tr("Could not load the season schedule"))
         err.set_subtitle(message[:120])
         self.sre_weeks_list.append(err)
         return GLib.SOURCE_REMOVE
@@ -1260,10 +1285,10 @@ class MainWindow(Adw.ApplicationWindow):
     def on_send_discord(self):
         webhook = self.cfg.get("discord_webhook", "")
         if not webhook:
-            self.show_toast("Add a Discord webhook URL in Preferences first.")
+            self.show_toast(tr("Add a Discord webhook URL in Preferences first."))
             return
         if not self.data:
-            self.show_toast("Nothing to send yet.")
+            self.show_toast(tr("Nothing to send yet."))
             return
         threading.Thread(
             target=self._discord_worker, args=(webhook, self.data), daemon=True
@@ -1272,7 +1297,7 @@ class MainWindow(Adw.ApplicationWindow):
     def _discord_worker(self, webhook: str, data: dict):
         try:
             send_discord(webhook, data)
-            message = "Stats sent to Discord."
+            message = tr("Stats sent to Discord.")
         except ValueError as exc:
             message = str(exc)
         # returns None, so idle_add runs it only once
@@ -1280,7 +1305,7 @@ class MainWindow(Adw.ApplicationWindow):
 
     def on_export_csv(self, *args):
         if not self.data:
-            self.show_toast("Nothing to export yet.")
+            self.show_toast(tr("Nothing to export yet."))
             return
         out = Path.home() / (
             f"squadron_{self.data['tag']}_{dt.date.today():%Y%m%d}.csv"
@@ -1295,7 +1320,7 @@ class MainWindow(Adw.ApplicationWindow):
                     m["name"], m["rank"],
                     m["personal_rating"], m["activity"], m["joined"],
                 ])
-        self.show_toast(f"CSV exported: {out}")
+        self.show_toast(tr("CSV exported: {path}", path=out))
 
     # ---- rendering -------------------------------------------------------- #
 
@@ -1323,14 +1348,18 @@ class MainWindow(Adw.ApplicationWindow):
             1 for m in rows
             if m["name"] in since and (today - since[m["name"]]).days + 1 >= limit
         )
-        filter_note = f" · rank: {RANK_LABELS[self.rank_filter]}" \
-            if self.rank_filter else ""
-        low_note = f" · {flagged_count} at or below rating {low}" if sre_active else ""
-        header = Adw.ActionRow(
-            title=(f"{len(rows)} shown{filter_note}{low_note} · "
-                   f"{inactive_count} with no activity"
-                   + (f" ({long_count} for {limit}+ days)" if inactive_count else ""))
-        )
+        parts = [tr("{count} shown", count=len(rows))]
+        if self.rank_filter:
+            parts.append(tr("rank: {rank}", rank=rank_label(self.rank_filter)))
+        if sre_active:
+            parts.append(tr("{count} at or below rating {rating}",
+                            count=flagged_count, rating=low))
+        no_activity = tr("{count} with no activity", count=inactive_count)
+        if inactive_count:
+            no_activity += " (" + tr("{count} for {days}+ days",
+                                     count=long_count, days=limit) + ")"
+        parts.append(no_activity)
+        header = Adw.ActionRow(title=" · ".join(parts))
         self.members_list.append(header)
 
         for m in rows:
@@ -1349,19 +1378,24 @@ class MainWindow(Adw.ApplicationWindow):
 
         # rank color dot
         row.add_prefix(self.build_rank_dot(m["rank"]))
-        row.get_last_child().set_tooltip_text(m["rank"])  # last prefix = dot
+        row.get_last_child().set_tooltip_text(rank_label(m["rank"]))  # last prefix = dot
 
         # subtitle
         activity = m["activity"]
+        bits = [rank_label(m["rank"]), tr("joined {date}", date=m["joined"])]
         # the personal rating only counts during SRE: hide it while it is 0
-        sre = f" · SRE rating {rating:,}" if rating else ""
+        if rating:
+            bits.append(tr("SRE rating {rating}", rating=f"{rating:,}"))
         alert = ""
         if activity == 0:
-            alert = "\n⚠ No activity"
+            alert = "\n" + tr("⚠ No activity")
             if zero_since and today and zero_since < today:
-                days = (today - zero_since).days + 1
-                alert += f" · recorded since {fmt_day_month_abbr(zero_since)} ({days} days)"
-        row.set_subtitle(f"{m['rank']} · joined {m['joined']}{sre}{alert}")
+                alert += " · " + tr(
+                    "recorded since {date} ({days} days)",
+                    date=fmt_day_month_abbr(zero_since),
+                    days=(today - zero_since).days + 1,
+                )
+        row.set_subtitle(" · ".join(bits) + alert)
 
         # right side: rating value + progress bar
         vbox = Gtk.Box(
@@ -1373,11 +1407,12 @@ class MainWindow(Adw.ApplicationWindow):
             lbl = Gtk.Label(label=f"{activity:,}")
             lbl.set_xalign(1.0)
             lbl.set_css_classes(["title-4"])
-            lbl.set_tooltip_text("Activity")
+            lbl.set_tooltip_text(tr("Activity"))
             vbox.append(lbl)
             top = max(ACTIVITY_MAX, activity)  # never overflow the bar
             bar = Gtk.LevelBar(min_value=0, max_value=top, value=activity)
-            bar.set_tooltip_text(f"Activity: {activity:,} / {ACTIVITY_MAX:,}")
+            bar.set_tooltip_text(tr("Activity: {value} / {max}",
+                                    value=f"{activity:,}", max=f"{ACTIVITY_MAX:,}"))
             bar.set_mode(Gtk.LevelBarMode.CONTINUOUS)
             bar.set_css_classes(["personal"])
             bar.set_halign(Gtk.Align.END)
@@ -1389,7 +1424,7 @@ class MainWindow(Adw.ApplicationWindow):
         # eye icon when below threshold
         if sre_active and rating is not None and rating <= low:
             icon = Gtk.Image.new_from_icon_name("eye-open-negative-filled-symbolic")
-            icon.set_tooltip_text("At or below rating threshold")
+            icon.set_tooltip_text(tr("At or below rating threshold"))
             row.add_suffix(icon)
         return row
 
@@ -1430,7 +1465,8 @@ class MainWindow(Adw.ApplicationWindow):
         avg_rating = sum(ratings) / len(ratings) if ratings else 0.0
 
         self.overview_title.set_text(d["name"] or d["tag"])
-        self.overview_date.set_text(f"Updated {self._fmt_datetime(d['fetched_at'])}")
+        self.overview_date.set_text(
+            tr("Updated {date}", date=self._fmt_datetime(d["fetched_at"])))
         self.set_title(d["name"] or APP_NAME)
 
         # squadron description (hidden when the page has none)
@@ -1447,14 +1483,14 @@ class MainWindow(Adw.ApplicationWindow):
             nxt = child.get_next_sibling()
             self.stats_box.remove(child)
             child = nxt
-        self.stats_box.append(self._stat_card(f"{d['members_count']}", "Members"))
-        self.stats_box.append(self._stat_card(f"{len(acts)}", "With activity"))
+        self.stats_box.append(self._stat_card(f"{d['members_count']}", tr("Members")))
+        self.stats_box.append(self._stat_card(f"{len(acts)}", tr("With activity")))
         self.stats_box.append(
-            self._stat_card(f"{avg_act:,.0f}", "Avg activity (active members)")
+            self._stat_card(f"{avg_act:,.0f}", tr("Avg activity (active members)"))
         )
         if ratings:  # personal rating only counts during SRE
             self.stats_box.append(
-                self._stat_card(f"{avg_rating:,.0f}", "Avg SRE rating")
+                self._stat_card(f"{avg_rating:,.0f}", tr("Avg SRE rating"))
             )
 
         self.histogram.queue_draw()
@@ -1525,9 +1561,9 @@ class MainWindow(Adw.ApplicationWindow):
             cr.move_to(x + (w - tw) / 2, height - bottom + 14)
             cr.show_text(tick)
 
-        caption = (
-            f"distribution of activity: none, then steps of {step:,.0f} "
-            f"up to {ACTIVITY_MAX:,}"
+        caption = tr(
+            "distribution of activity: none, then steps of {step} up to {max}",
+            step=f"{step:,.0f}", max=f"{ACTIVITY_MAX:,}",
         )
         cr.set_source_rgba(0.45, 0.45, 0.45, 1.0)
         tw = cr.text_extents(caption)[2]
@@ -1559,7 +1595,7 @@ class MainWindow(Adw.ApplicationWindow):
             self.history_error = ""
         except (OSError, sqlite3.Error, ValueError) as exc:
             self.history = []
-            self.history_error = f"Could not read history: {exc}"
+            self.history_error = tr("Could not read history: {error}", error=exc)
 
     def render_history(self):
         if not self.data:
@@ -1568,7 +1604,8 @@ class MainWindow(Adw.ApplicationWindow):
         if self.history_error:
             self.history_note.set_text(self.history_error)
         else:
-            self.history_note.set_text(f"{len(self.history)} day(s) recorded")
+            self.history_note.set_text(
+                tr("Recorded days: {count}", count=len(self.history)))
         has_rating = any(average_rating(m) for _, m in self._season_history())
         self.rating_heading.set_visible(has_rating)
         self.rating_card.set_visible(has_rating)
@@ -1582,15 +1619,15 @@ class MainWindow(Adw.ApplicationWindow):
         for day, joined, left in changes[:30]:
             parts = []
             if joined:
-                parts.append("Joined: " + ", ".join(joined))
+                parts.append(tr("Joined: {names}", names=", ".join(joined)))
             if left:
-                parts.append("Left: " + ", ".join(left))
+                parts.append(tr("Left: {names}", names=", ".join(left)))
             self.changes_list.append(Adw.ActionRow(
                 use_markup=False, title=fmt_day(day), subtitle="\n".join(parts)))
         if not changes:
             self.changes_list.append(Adw.ActionRow(title=(
-                "No change recorded" if len(self.history) > 1
-                else "Needs at least two recorded days")))
+                tr("No change recorded") if len(self.history) > 1
+                else tr("Needs at least two recorded days"))))
 
         names = sorted((m["name"] for m in self.data["members"]), key=str.lower)
         item = self.member_pick.get_selected_item()
@@ -1620,15 +1657,16 @@ class MainWindow(Adw.ApplicationWindow):
                 current = w
                 break
         if current is None and today > s["season_end"]:
-            status = "Season ended"
+            status = tr("Season ended")
         elif current is None and today < s["season_start"]:
-            status = "Season not started yet"
+            status = tr("Season not started yet")
         else:
             status = None
 
         self.sre_title.set_text(s["title"])
         self.sre_updated.set_text(
-            f"From forum.warthunder.com · updated {self._fmt_datetime(s['fetched_at'])}"
+            tr("From forum.warthunder.com · updated {date}",
+               date=self._fmt_datetime(s["fetched_at"]))
         )
 
         # stat cards: start, end, days left / current max BR
@@ -1638,30 +1676,33 @@ class MainWindow(Adw.ApplicationWindow):
             self.sre_stats_box.remove(child)
             child = nxt
         self.sre_stats_box.append(self._stat_card(
-            fmt_day_abbr(s["season_start"]), "Season start"))
+            fmt_day_abbr(s["season_start"]), tr("Season start")))
         self.sre_stats_box.append(self._stat_card(
-            fmt_day_abbr(s["season_end"]), "Season end"))
+            fmt_day_abbr(s["season_end"]), tr("Season end")))
         if status:
-            self.sre_stats_box.append(self._stat_card(status, "Status"))
+            self.sre_stats_box.append(self._stat_card(status, tr("Status")))
         elif current:
             self.sre_stats_box.append(self._stat_card(
-                f"{current['br']:g}", "Current max BR"))
+                f"{current['br']:g}", tr("Current max BR")))
 
         # season progress bar
         self.sre_progress.set_value(frac)
         if status:
             self.sre_progress_label.set_text(status)
         else:
-            week_txt = (
-                f"Week {current['num']} (max BR {current['br']:g})"
-                if current and current["num"] is not None
-                else f"End-of-season bracket (max BR {current['br']:g})"
-                if current else ""
-            )
-            self.sre_progress_label.set_text(
-                f"Day {max(elapsed, 0)} of {total_days} · "
-                f"{days_left} days left · {week_txt}"
-            )
+            if current and current["num"] is not None:
+                week_txt = tr("Week {num} (max BR {br})",
+                              num=current["num"], br=f"{current['br']:g}")
+            elif current:
+                week_txt = tr("End-of-season bracket (max BR {br})",
+                              br=f"{current['br']:g}")
+            else:
+                week_txt = ""
+            self.sre_progress_label.set_text(tr(
+                "Day {day} of {total} · {left} days left · {week}",
+                day=max(elapsed, 0), total=total_days, left=days_left,
+                week=week_txt,
+            ))
 
         # weekly brackets list
         child = self.sre_weeks_list.get_first_child()
@@ -1672,9 +1713,10 @@ class MainWindow(Adw.ApplicationWindow):
 
         for w in s["weeks"]:
             if w["num"] is not None:
-                heading = f"Week {w['num']} — Max BR {w['br']:g}"
+                heading = tr("Week {num} — Max BR {br}",
+                             num=w["num"], br=f"{w['br']:g}")
             else:
-                heading = f"End of season — Max BR {w['br']:g}"
+                heading = tr("End of season — Max BR {br}", br=f"{w['br']:g}")
             dates = (
                 f"{fmt_day_month_abbr(w['start'])} — {fmt_day_abbr(w['end'])}"
             )
@@ -1683,12 +1725,12 @@ class MainWindow(Adw.ApplicationWindow):
             if today_in:
                 row.add_css_class("sre-current")
                 icon = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")
-                icon.set_tooltip_text("Current week")
+                icon.set_tooltip_text(tr("Current week"))
                 row.add_suffix(icon)
             elif w["end"] < today:
                 icon = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
                 icon.set_css_classes(["dim-label"])
-                icon.set_tooltip_text("Past")
+                icon.set_tooltip_text(tr("Past"))
                 row.add_suffix(icon)
             self.sre_weeks_list.append(row)
 
@@ -1702,12 +1744,12 @@ def _rating_key(m):
 
 # id -> (label, key, descending by default)
 SORT_OPTIONS = {
-    "rating": ("Rating", _rating_key, True),
-    "activity": ("Activity", lambda m: m["activity"] or 0, True),
-    "name": ("Name", lambda m: m["name"].casefold(), False),
-    "rank": ("Rank", lambda m: -RANKS.index(m["rank"]), True),
+    "rating": (N_("Rating"), _rating_key, True),
+    "activity": (N_("Activity"), lambda m: m["activity"] or 0, True),
+    "name": (N_("Name"), lambda m: m["name"].casefold(), False),
+    "rank": (N_("Rank"), lambda m: -RANKS.index(m["rank"]), True),
     # DD.MM.YYYY -> (year, month, day); newest first
-    "joined": ("Date joined", lambda m: m["joined"].split(".")[::-1], True),
+    "joined": (N_("Date joined"), lambda m: m["joined"].split(".")[::-1], True),
 }
 
 

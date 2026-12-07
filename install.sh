@@ -19,7 +19,7 @@ refresh() {
 
 case "${1:-}" in
     --uninstall)
-        rm -f "$BIN" "$DESKTOP" "$ICON" "$APP_DIR/wt-platoon.py"
+        rm -f "$BIN" "$DESKTOP" "$ICON" "$APP_DIR/wt-platoon.py" "$APP_DIR/translations.py"
         rmdir "$APP_DIR" 2>/dev/null || true
         refresh
         echo "WT-Platoon removed."
@@ -45,6 +45,7 @@ then
 fi
 
 install -Dm755 "$SRC/wt-platoon.py" "$APP_DIR/wt-platoon.py"
+install -Dm644 "$SRC/translations.py" "$APP_DIR/translations.py"
 install -Dm644 "$SRC/data/$APP_ID.svg" "$ICON"
 mkdir -p "$(dirname "$BIN")" "$(dirname "$DESKTOP")"
 ln -sf "$APP_DIR/wt-platoon.py" "$BIN"

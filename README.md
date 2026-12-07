@@ -27,6 +27,10 @@ Arch / CachyOS:
     ./install.sh              # for the current user
     ./install.sh --uninstall
 
+## Languages
+
+English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. The file must sit next to `wt-platoon.py`.
+
 ## Data and privacy
 
 The app reads public pages on warthunder.com, forum.warthunder.com. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.

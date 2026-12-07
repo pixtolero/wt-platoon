@@ -50,6 +50,9 @@ class LogicTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = load_app()
 
+    def setUp(self):
+        self.app.set_language("en")  # the tests compare English texts
+
     def parse(self, rows):
         soup = bs4.BeautifulSoup(rows, "html.parser")
         return soup
