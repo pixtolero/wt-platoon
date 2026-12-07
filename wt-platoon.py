@@ -23,14 +23,12 @@ if __name__ == "__main__" and "--version" in sys.argv[1:]:
 
 import csv
 import datetime as dt
-import hashlib
 import json
 import re
 import sqlite3
 import threading
 import webbrowser
 import xml.etree.ElementTree as ET
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from urllib.parse import quote
 from pathlib import Path
@@ -48,7 +46,6 @@ APP_NAME = "WT-Platoon"
 CONFIG_DIR = Path.home() / ".config" / "wt-platoon"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 CACHE_DIR = Path.home() / ".cache" / "wt-platoon"
-AVATAR_DIR = CACHE_DIR / "avatars"
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
 HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
 UA = {
@@ -150,7 +147,6 @@ STYLE_CSS = """
 .rank-Private   { background-color: #9a9996; }
 .levelbar.personal block { min-height: 7px; border-radius: 4px; }
 .levelbar.season block { min-height: 12px; border-radius: 6px; }
-.avatar-img { border-radius: 8px; }
 .stat-card {
   border-radius: 12px;
   padding: 12px 18px;
@@ -206,7 +202,7 @@ def rounded_rect_path(cr, x, y, w, h, r):
 def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500,
-        "fetch_avatars": True, "statshark_url": "",
+        "statshark_url": "",
         "discord_webhook": "",
         "sort_by": "rating", "sort_reverse": False,
     }
@@ -760,46 +756,6 @@ def send_discord(webhook: str, data: dict) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Avatars (best effort: one request per member, cached on disk)               #
-# --------------------------------------------------------------------------- #
-
-def avatar_path(name: str) -> Path:
-    digest = hashlib.sha1(name.encode("utf-8")).hexdigest()[:16]
-    return AVATAR_DIR / f"{digest}.img"
-
-
-def fetch_avatar(name: str) -> Path | None:
-    """Best-effort avatar fetch from the public profile page. Cached."""
-    cached = avatar_path(name)
-    if cached.exists():
-        return cached
-    try:
-        url = f"https://warthunder.com/en/community/userinfo/?nick={quote(name)}"
-        resp = requests.get(url, headers=UA, timeout=20)
-        resp.raise_for_status()
-        soup = BeautifulSoup(resp.text, "html.parser")
-        candidates = []
-        for img in soup.find_all("img"):
-            src = img.get("src") or ""
-            cls = " ".join(img.get("class") or [])
-            alt = img.get("alt") or ""
-            if any(k in (src + cls + alt).lower()
-                   for k in ("avatar", "ava", "profile-pic", "userpic")):
-                candidates.append(src)
-        for src in candidates:
-            if not src.startswith("http"):
-                src = "https://warthunder.com" + src
-            data = requests.get(src, headers=UA, timeout=20).content
-            if len(data) > 512:
-                AVATAR_DIR.mkdir(parents=True, exist_ok=True)
-                cached.write_bytes(data)
-                return cached
-    except Exception:
-        pass
-    return None
-
-
-# --------------------------------------------------------------------------- #
 # First-run welcome dialog                                                    #
 # --------------------------------------------------------------------------- #
 
@@ -893,17 +849,6 @@ class SettingsDialog(Adw.PreferencesWindow):
         group.add(self.tag_row)
         group.add(self.min_rating)
 
-        avatars_group = Adw.PreferencesGroup(
-            title="Avatars",
-            description=(
-                "Loads each member's public profile to get their avatar "
-                "(one request per member, cached locally)."
-            ),
-        )
-        self.avatars_row = Adw.SwitchRow(title="Fetch member avatars")
-        self.avatars_row.set_active(bool(app_window.cfg["fetch_avatars"]))
-        avatars_group.add(self.avatars_row)
-
         statshark_group = Adw.PreferencesGroup(
             title="StatShark (optional)",
             description=(
@@ -932,14 +877,12 @@ class SettingsDialog(Adw.PreferencesWindow):
         discord_group.add(self.discord_row)
 
         page.add(group)
-        page.add(avatars_group)
         page.add(statshark_group)
         page.add(discord_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
-        self.avatars_row.connect("activated", self._on_apply)
         self.statshark_row.connect("apply", self._on_apply)
         self.connect("close-request", self._on_close)
 
@@ -950,7 +893,6 @@ class SettingsDialog(Adw.PreferencesWindow):
     def _on_apply(self, *args):
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
-        self.app_window.cfg["fetch_avatars"] = self.avatars_row.get_active()
         self.app_window.cfg["statshark_url"] = self.statshark_row.get_text().strip()
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         save_config(self.app_window.cfg)
@@ -968,9 +910,6 @@ class MainWindow(Adw.ApplicationWindow):
         self.schedule = None
         self.statshark = None
         self.rank_filter: str | None = None   # active rank chip filter
-        self._avatar_requested: set[str] = set()
-        self._textures: dict = {}  # name -> loaded avatar
-        self._pool = ThreadPoolExecutor(max_workers=8)
         self.set_default_size(960, 720)
 
         css = Gtk.CssProvider()
@@ -1396,7 +1335,6 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_data(self, data: dict):
         self.banner.set_revealed(False)
         self.data = data
-        self._avatar_requested.clear()
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
         self.render_overview()
@@ -1521,9 +1459,6 @@ class MainWindow(Adw.ApplicationWindow):
         for m in rows:
             self.members_list.append(self.build_member_row(m, low, sre_active))
 
-        if self.cfg["fetch_avatars"]:
-            for m in rows:
-                self.request_avatar(m["name"])
 
     def build_member_row(
         self, m: dict, low: int, sre_active: bool = False
@@ -1531,14 +1466,6 @@ class MainWindow(Adw.ApplicationWindow):
         rating = m["personal_rating"]
         row = Adw.ActionRow(title=m["name"])
         row.set_use_markup(False)
-
-        # avatar slot (placeholder icon until fetched)
-        avatar = Gtk.Image.new_from_icon_name("avatar-default-symbolic")
-        avatar.set_pixel_size(36)
-        avatar.set_css_classes(["avatar-img", "dim-label"])
-        row.add_prefix(avatar)
-        row._avatar = avatar  # type: ignore[attr-defined]
-        row._member_name = m["name"]  # type: ignore[attr-defined]
 
         # rank color dot
         row.add_prefix(self.build_rank_dot(m["rank"]))
@@ -1580,45 +1507,6 @@ class MainWindow(Adw.ApplicationWindow):
             icon.set_tooltip_text("At or below rating threshold")
             row.add_suffix(icon)
         return row
-
-    # ---- avatars ----------------------------------------------------------- #
-
-    def request_avatar(self, name: str):
-        if name in self._textures:
-            self._apply_avatar(name)  # the row has just been rebuilt
-            return
-        if name in self._avatar_requested:
-            return
-        self._avatar_requested.add(name)
-        future = self._pool.submit(fetch_avatar, name)
-        future.add_done_callback(lambda f: GLib.idle_add(self._on_avatar, name, f))
-
-    def _on_avatar(self, name: str, future):
-        path = None
-        try:
-            path = future.result()
-        except Exception:
-            pass
-        if path is None:
-            return False
-        try:
-            texture = Gdk.Texture.new_from_filename(str(path))
-        except Exception:
-            return False
-        self._textures[name] = texture
-        self._apply_avatar(name)
-        return GLib.SOURCE_REMOVE
-
-    def _apply_avatar(self, name: str):
-        texture = self._textures[name]
-        child = self.members_list.get_first_child()
-        while child:
-            if hasattr(child, "_member_name") and child._member_name == name:
-                img: Gtk.Image = child._avatar  # type: ignore[attr-defined]
-                img.set_from_paintable(texture)
-                img.remove_css_class("dim-label")
-                child.set_size_request(-1, 52)
-            child = child.get_next_sibling()
 
     # ---- overview -----------------------------------------------------------#
 
