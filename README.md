@@ -20,9 +20,26 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 
 Python 3.10+, GTK 4.12+, libadwaita 1.5+, PyGObject, requests, Beautiful Soup.
 
-Arch / CachyOS:
+Install the dependencies with your distribution's package manager.
+
+Arch / CachyOS / EndeavourOS / Manjaro:
 
     sudo pacman -S python-gobject python-cairo gtk4 libadwaita python-requests python-beautifulsoup4
+
+Debian 13+ / Ubuntu 24.04+ / Linux Mint 22+:
+
+    sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests python3-bs4
+
+Fedora 40+:
+
+    sudo dnf install python3-gobject python3-cairo gtk4 libadwaita python3-requests python3-beautifulsoup4
+
+openSUSE Tumbleweed / Leap 16+:
+
+    sudo zypper install python3-gobject python3-gobject-cairo python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 python3-requests python3-beautifulsoup4
+
+Older releases (for example Debian 12 or Ubuntu 22.04) ship GTK or libadwaita versions
+that are too old.
 
 ## Run
 
