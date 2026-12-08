@@ -174,7 +174,9 @@ class LogicTests(unittest.TestCase):
         data = self._discord_data()
         data["members"] = [member(f"P{i}", 0) for i in range(25)]
         payload = self.app.build_discord_payload(data, names=True)
-        self.assertIn("+15 more", payload["embeds"][1]["description"])
+        self.assertIn("+5 more", payload["embeds"][1]["description"])
+        self.assertIn("`0 pts` **P0** · Private\n", payload["embeds"][1]["description"])
+        self.assertEqual([("footer" in e) for e in payload["embeds"]], [False, True])
 
     def test_inactivity_report(self):
         import datetime as dt

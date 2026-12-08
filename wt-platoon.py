@@ -755,7 +755,7 @@ DISCORD_WEBHOOK_RE = re.compile(
 
 ALERT_CRITICAL = 20   # points: "critical" below this
 ALERT_WATCH = 100     # points: "to watch" from ALERT_CRITICAL up to this
-DISCORD_LIST_MAX = 10
+DISCORD_LIST_MAX = 20
 _MD_SPECIAL_RE = re.compile(r"([\\*_`~|>#\[\]()])")
 
 
@@ -764,25 +764,25 @@ def _discord_text(text: str) -> str:
     return _MD_SPECIAL_RE.sub(r"\\\1", text)
 
 
-def _alert_embed(group: list, title: str, summary: str, color: int, footer: str,
-                 timestamp: str, names: bool) -> dict:
-    """One embed listing a group of members (names only when allowed)."""
+def _alert_embed(group: list, title: str, summary: str, color: int,
+                 names: bool) -> dict:
+    """One embed listing a group of members, one line each (names only when
+    allowed)."""
     group = sorted(group, key=lambda m: (m["activity"], m["name"].lower()))
-    lines = [summary]
+    lines = [summary, ""]
     if names:
-        for i, m in enumerate(group[:DISCORD_LIST_MAX], 1):
-            lines.append(f"**{i}. {_discord_text(m['name'])}**\n`" + tr(
-                "{points} pts | Role: {rank}", points=f"{m['activity']:,}",
-                rank=rank_label(m["rank"])) + "`")
+        shown = group[:DISCORD_LIST_MAX]
+        width = max(len(f"{m['activity']:,}") for m in shown)  # aligned points
+        for m in shown:
+            points = tr("{points} pts", points=f"{m['activity']:,}".rjust(width))
+            lines.append(f"`{points}` **{_discord_text(m['name'])}** · "
+                         f"{rank_label(m['rank'])}")
         if len(group) > DISCORD_LIST_MAX:
             lines.append(tr("+{count} more", count=len(group) - DISCORD_LIST_MAX))
     else:
-        for rank in RANKS:
-            n = sum(1 for m in group if m["rank"] == rank)
-            if n:
-                lines.append(f"{rank_label(rank)}: {n}")
-    return {"title": title, "description": "\n".join(lines), "color": color,
-            "footer": {"text": f"WT-Platoon • {footer}"}, "timestamp": timestamp}
+        counts = ((rank, sum(1 for m in group if m["rank"] == rank)) for rank in RANKS)
+        lines.append(" · ".join(f"{rank_label(r)}: {n}" for r, n in counts if n))
+    return {"title": title, "description": "\n".join(lines), "color": color}
 
 
 def build_discord_payload(data: dict, history: list | None = None,
@@ -794,10 +794,8 @@ def build_discord_payload(data: dict, history: list | None = None,
     activities = [m["activity"] for m in members if m["activity"] is not None]
     active = [a for a in activities if a > 0]
     average = sum(active) / len(active) if active else 0
-    ranks = "\n".join(
-        f"{rank_label(rank)}: {sum(1 for m in members if m['rank'] == rank)}"
-        for rank in RANKS
-    )
+    counts = ((rank, sum(1 for m in members if m["rank"] == rank)) for rank in RANKS)
+    ranks = " · ".join(f"{rank_label(r)}: {n}" for r, n in counts if n)
     fields = [
         (tr("Members"), str(data["members_count"])),
         (tr("With activity"), str(len(active))),
@@ -805,27 +803,25 @@ def build_discord_payload(data: dict, history: list | None = None,
         (tr("Avg activity"), f"{average:,.0f}"),
         (tr("Max activity"), f"{max(active, default=0):,}"),
     ]
-    ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
-    if ratings:  # personal rating only counts during SRE
-        fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
-    fields.append((tr("Ranks"), ranks))
-
     # change since the last record before today (weekly: about a week ago)
     today = dt.date.fromisoformat(stamp[:10])
     ev = evolution(members, history or [], today, 7 if weekly else None)
     joined, left = (ev["joined"], ev["left"]) if ev else ([], [])
+    # Discord puts three inline fields per row
+    if ev and ev["avg_change"] is not None:
+        fields.append((tr("Avg change"), f"{ev['avg_change']:+,.0f}"))
     if ev:
         fields.append((tr("Arrivals"), str(len(joined))))
         fields.append((tr("Departures"), str(len(left))))
-        if ev["avg_change"] is not None:
-            fields.append((tr("Avg change"), f"{ev['avg_change']:+,.0f}"))
+    ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
+    if ratings:  # personal rating only counts during SRE
+        fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
 
     embeds = [{
         "title": (data["name"] or data["tag"])[:256],
         "color": 0x6D4AFF,
-        "fields": [{"name": n, "value": v, "inline": True} for n, v in fields],
-        "footer": {"text": "WT-Platoon"},
-        "timestamp": stamp,
+        "fields": [{"name": n, "value": v, "inline": True} for n, v in fields]
+        + ([{"name": tr("Ranks"), "value": ranks, "inline": False}] if ranks else []),
     }]
     if weekly and ev:
         embeds[0]["description"] = tr("Weekly summary since {date}",
@@ -839,25 +835,26 @@ def build_discord_payload(data: dict, history: list | None = None,
             critical, tr("🚨 Critical activity alert"),
             tr("Members below {limit} points: {count}", limit=ALERT_CRITICAL,
                count=len(critical)),
-            0xED4245, tr("Action required"), stamp, names))
+            0xED4245, names))
     if watch:
         embeds.append(_alert_embed(
             watch, tr("👀 Monitoring needed"),
             tr("Members between {low} and {high} points: {count}",
                low=ALERT_CRITICAL, high=ALERT_WATCH - 1, count=len(watch)),
-            0xFAA61A, tr("Watch list"), stamp, names))
+            0xFAA61A, names))
     if not critical and not watch:
         embeds.append({
             "title": tr("✅ No alert"),
             "description": tr("Every member has at least {limit} points.",
                               limit=ALERT_WATCH),
-            "color": 0x57F287, "footer": {"text": "WT-Platoon"}, "timestamp": stamp})
+            "color": 0x57F287})
     if names and (joined or left):
         lines = [f"➕ {_discord_text(n)}" for n in joined[:DISCORD_LIST_MAX]]
         lines += [f"➖ {_discord_text(n)}" for n in left[:DISCORD_LIST_MAX]]
         embeds.append({"title": tr("Arrivals and departures"),
-                       "description": "\n".join(lines), "color": 0x3498DB,
-                       "footer": {"text": "WT-Platoon"}, "timestamp": stamp})
+                       "description": "\n".join(lines), "color": 0x3498DB})
+    # one signature for the whole message, under the last embed
+    embeds[-1].update(footer={"text": "WT-Platoon"}, timestamp=stamp)
     return {
         "allowed_mentions": {"parse": []},  # web text must never ping anyone
         "embeds": embeds,
