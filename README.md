@@ -4,7 +4,7 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 
 - Member list with search, rank filter and low-rating flag
 - Squadron overview and rating histogram
-- Squadron Battles season schedule
+- Squadron Battles season schedule and ranking of the participants by clan rating
 - CSV export (to your home directory)
 - History: arrivals, departures, activity curves and inactivity alerts
 

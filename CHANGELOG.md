@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ## [Unreleased]
 
 ### Added
+- SRE tab: ranking of the members by personal clan rating (only those above 0, i.e. who played this season), or a message when no member has taken part yet.
 - Overview: one line with the change since the previous record ("Since 04 Dec: arrivals 3, departures 2, average activity +120").
 - Optional weekly Discord summary (Preferences → Discord → "Weekly summary", off by default): sent at most once every 7 days, when the app fetches the squadron or from the background run; it compares with about a week earlier.
 - `wt-platoon --snapshot`: records today's data without a window. `./install.sh --timer` sets up a daily systemd user timer for it (removed by `--uninstall`).

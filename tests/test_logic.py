@@ -88,6 +88,15 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(names("rank"), ["Alice", "carl", "bob"])
         self.assertEqual(names("joined"), ["carl", "bob", "Alice"])
 
+    def test_sre_ranking(self):
+        people = [member("bob", 0, rating=900), member("zed", 0, rating=1500),
+                  member("Alice", 0, rating=900), member("idle", 50, rating=0),
+                  member("unknown", 50, rating=None), member("carl", 0, rating=10)]
+        got = [(pos, m["name"]) for pos, m in self.app.sre_ranking(people)]
+        self.assertEqual(got, [(1, "zed"), (2, "Alice"), (2, "bob"), (4, "carl")])
+        self.assertEqual(self.app.sre_ranking([member("idle", 50)]), [])
+        self.assertEqual(self.app.sre_ranking([]), [])
+
     def test_history_round_trip_and_daily_replacement(self):
         db = Path(tempfile.mkdtemp()) / "h.db"
         data = {"tag": "T", "fetched_at": "2026-12-03T10:00:00+00:00",

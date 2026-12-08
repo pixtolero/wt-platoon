@@ -352,6 +352,20 @@ def format_evolution(ev: dict) -> str:
               "average activity {change}", change=f"{ev['avg_change']:+,.0f}", **values)
 
 
+def sre_ranking(members: list[dict]) -> list[tuple[int, dict]]:
+    """[(position, member)] by personal clan rating, highest first. A rating
+    above 0 means the member played this season; the others are left out.
+    Equal ratings share a position (1, 2, 2, 4)."""
+    played = sorted((m for m in members if m["personal_rating"]),
+                    key=lambda m: (-m["personal_rating"], m["name"].casefold()))
+    ranking, position, previous = [], 0, None
+    for index, m in enumerate(played, 1):
+        if m["personal_rating"] != previous:
+            position, previous = index, m["personal_rating"]
+        ranking.append((position, m))
+    return ranking
+
+
 def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
     """Members at zero activity for ``limit`` or more recorded days in a row,
     longest first. ``last_active`` is the last recorded day with some activity
@@ -1302,11 +1316,25 @@ class MainWindow(Adw.ApplicationWindow):
         self.sre_weeks_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
         self.sre_weeks_list.set_css_classes(["boxed-list"])
 
+        # ranking by personal clan rating, filled once the squadron is loaded
+        self.sre_ranking_box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=8, visible=False)
+        ranking_heading = Gtk.Label(label=tr("SRE ranking (clan rating)"), xalign=0.0)
+        ranking_heading.set_css_classes(["heading"])
+        self.sre_ranking_note = Gtk.Label(xalign=0.0, wrap=True)
+        self.sre_ranking_note.set_css_classes(["dim-label", "caption"])
+        self.sre_ranking_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.sre_ranking_list.set_css_classes(["boxed-list"])
+        self.sre_ranking_box.append(ranking_heading)
+        self.sre_ranking_box.append(self.sre_ranking_note)
+        self.sre_ranking_box.append(self.sre_ranking_list)
+
         sre_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         sre_inner.append(self.sre_title)
         sre_inner.append(self.sre_updated)
         sre_inner.append(self.sre_stats_box)
         sre_inner.append(progress_box)
+        sre_inner.append(self.sre_ranking_box)
         sre_inner.append(self.sre_weeks_list)
         sre_clamp = Adw.Clamp(child=sre_inner, tightening_threshold=640)
         sre_page = Gtk.Box(
@@ -1587,6 +1615,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
         self.render_overview()
+        self.render_sre_ranking()
         self.render_history()
         self.view_stack.set_visible_child_name("members")
         if fresh:
@@ -2030,6 +2059,37 @@ class MainWindow(Adw.ApplicationWindow):
             area.queue_draw()
 
     # ---- SRE / season schedule --------------------------------------------- #
+
+    def render_sre_ranking(self):
+        members = self.data["members"]
+        ranking = sre_ranking(members)
+
+        child = self.sre_ranking_list.get_first_child()
+        while child:
+            nxt = child.get_next_sibling()
+            self.sre_ranking_list.remove(child)
+            child = nxt
+
+        self.sre_ranking_box.set_visible(True)
+        self.sre_ranking_list.set_visible(bool(ranking))
+        if not ranking:
+            self.sre_ranking_note.set_text(
+                tr("No member has taken part in the SRE yet."))
+            return
+        self.sre_ranking_note.set_text(tr(
+            "Participants: {count} of {total}",
+            count=len(ranking), total=len(members)))
+        for position, m in ranking:
+            row = Adw.ActionRow(use_markup=False, title=m["name"],
+                                subtitle=rank_label(m["rank"]))
+            number = Gtk.Label(label=str(position), width_chars=3, xalign=1.0)
+            number.set_css_classes(["heading", "numeric"])
+            row.add_prefix(number)
+            rating = Gtk.Label(label=f"{m['personal_rating']:,}")
+            rating.set_css_classes(["title-4", "numeric"])
+            rating.set_tooltip_text(tr("Clan rating"))
+            row.add_suffix(rating)
+            self.sre_ranking_list.append(row)
 
     def render_schedule(self):
         s = self.schedule
