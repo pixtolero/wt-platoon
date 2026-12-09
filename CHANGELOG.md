@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09
+
 ### Added
 - Background mode (Preferences → Background): closing the window keeps the app running with a system tray icon (monochrome icon; menu: show, refresh now, quit), and the squadron is fetched every N hours (1–24, default 6) without moving the open tab. "Start at login" adds an autostart entry that launches `wt-platoon --background`, hidden in the tray. The tray uses the StatusNotifierItem protocol (KDE Plasma, Xfce, Cinnamon; GNOME needs the AppIndicator extension).
 
@@ -49,6 +51,7 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/pixtolero/wt-platoon/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pixtolero/wt-platoon/releases/tag/v1.0.0
