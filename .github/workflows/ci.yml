@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - name: Syntax
         run: |
-          python -m py_compile wt-platoon.py scripts/release.py
+          python -m py_compile wt-platoon.py tray.py scripts/release.py
           bash -n install.sh
       - name: Test dependencies
         run: pip install requests beautifulsoup4

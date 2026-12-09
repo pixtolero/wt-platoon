@@ -88,6 +88,44 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(names("rank"), ["Alice", "carl", "bob"])
         self.assertEqual(names("joined"), ["carl", "bob", "Alice"])
 
+    def test_autostart_entry_is_written_and_removed(self):
+        import tempfile
+        from pathlib import Path
+        cmd = ["/home/me/My Apps/wt-platoon", "--x"]
+        text = self.app.autostart_entry(cmd)
+        self.assertIn('Exec="/home/me/My Apps/wt-platoon" "--x" "--background"\n', text)
+        self.assertIn("Icon=io.github.pixtolero.WTPlatoon", text)
+        self.assertIn('"a\\"b\\$c"', self.app.autostart_entry(['a"b$c']))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "autostart" / "x.desktop"
+            self.app.set_autostart(True, path, ["wt-platoon"])
+            self.assertIn('Exec="wt-platoon" "--background"', path.read_text())
+            self.app.set_autostart(False, path)
+            self.assertFalse(path.exists())
+            self.app.set_autostart(False, path)  # already gone: no error
+
+    def test_launch_command_uses_the_installed_launcher_only_when_installed(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "share"
+            script = data / "wt-platoon" / "wt-platoon.py"
+            script.parent.mkdir(parents=True)
+            script.write_text("")
+            self.assertEqual(self.app.launch_command(script, data)[1:], [str(script)])
+            other = Path(tmp) / "checkout.py"
+            other.write_text("")
+            self.assertEqual(self.app.launch_command(other, data)[1:], [str(other)])
+
+    def test_background_fetch_is_due_by_age(self):
+        import datetime as dt
+        now = dt.datetime(2026, 12, 9, 12, 0, tzinfo=dt.timezone.utc)
+        at = lambda hours: {"fetched_at": (now - dt.timedelta(hours=hours)).isoformat()}  # noqa: E731
+        self.assertTrue(self.app.due_for_fetch(None, 6, now))
+        self.assertTrue(self.app.due_for_fetch({"fetched_at": "garbage"}, 6, now))
+        self.assertFalse(self.app.due_for_fetch(at(5.9), 6, now))
+        self.assertTrue(self.app.due_for_fetch(at(6), 6, now))
+
     def test_sre_ranking(self):
         people = [member("bob", 0, rating=900), member("zed", 0, rating=1500),
                   member("Alice", 0, rating=900), member("idle", 50, rating=0),

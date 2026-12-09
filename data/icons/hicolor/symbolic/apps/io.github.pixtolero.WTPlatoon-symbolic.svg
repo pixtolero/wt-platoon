@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Monochrome (symbolic) icon: the soldier of the app icon, one colour, for the system tray -->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="19 8 90 90">
+  <g fill="#bebebe">
+    <path d="M39 43c0-17 11-27 25-27s25 10 25 27l4 3c1 2 0 4-3 4H38c-3 0-4-2-3-4z"/>
+    <path d="M50 55h28v5c0 9-6 12-14 12s-14-3-14-12z"/>
+    <path d="M32 91c1-15 12-22 22-24l10 8 10-8c10 2 21 9 22 24z"/>
+  </g>
+</svg>

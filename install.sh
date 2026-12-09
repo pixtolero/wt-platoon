@@ -14,6 +14,8 @@ APP_DIR="$DATA/wt-platoon"
 BIN="$HOME/.local/bin/wt-platoon"
 DESKTOP="$DATA/applications/$APP_ID.desktop"
 ICON="$DATA/icons/hicolor/scalable/apps/$APP_ID.svg"
+SYMBOLIC="$DATA/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg"
+AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/$APP_ID.desktop"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 
 refresh() {
@@ -27,7 +29,8 @@ case "${1:-}" in
         systemctl --user disable --now wt-platoon-snapshot.timer 2>/dev/null || true
         rm -f "$UNIT_DIR/wt-platoon-snapshot.timer" "$UNIT_DIR/wt-platoon-snapshot.service"
         systemctl --user daemon-reload 2>/dev/null || true
-        rm -f "$BIN" "$DESKTOP" "$ICON" "$APP_DIR/wt-platoon.py" "$APP_DIR/translations.py"
+        rm -f "$BIN" "$DESKTOP" "$ICON" "$SYMBOLIC" "$AUTOSTART" \
+            "$APP_DIR/wt-platoon.py" "$APP_DIR/translations.py" "$APP_DIR/tray.py"
         rmdir "$APP_DIR" 2>/dev/null || true
         refresh
         echo "WT-Platoon removed."
@@ -76,6 +79,8 @@ fi
 
 install -Dm755 "$SRC/wt-platoon.py" "$APP_DIR/wt-platoon.py"
 install -Dm644 "$SRC/translations.py" "$APP_DIR/translations.py"
+install -Dm644 "$SRC/tray.py" "$APP_DIR/tray.py"
+install -Dm644 "$SRC/data/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg" "$SYMBOLIC"
 install -Dm644 "$SRC/data/$APP_ID.svg" "$ICON"
 mkdir -p "$(dirname "$BIN")" "$(dirname "$DESKTOP")"
 ln -sf "$APP_DIR/wt-platoon.py" "$BIN"

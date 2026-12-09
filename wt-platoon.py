@@ -23,6 +23,7 @@ if __name__ == "__main__" and "--version" in sys.argv[1:]:
 import csv
 import datetime as dt
 import json
+import os
 import re
 import sqlite3
 import threading
@@ -36,6 +37,7 @@ from bs4 import BeautifulSoup
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from translations import LANGUAGES, N_, month_names, set_language, tr  # noqa: E402
+from tray import Tray  # noqa: E402
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -51,6 +53,11 @@ DEBUG_HTML = CACHE_DIR / "last_fetch.html"
 SQUADRON_CACHE = CACHE_DIR / "squadron.json"
 REFRESH_COOLDOWN = 300  # seconds: no new request while the data is this recent
 HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
+DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+                  / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
+TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
+BACKGROUND_TICK = 600  # seconds between checks of the age of the data
 UA = {
     "User-Agent": f"wt-platoon/{__version__} (+https://github.com/pixtolero/wt-platoon)",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
@@ -174,6 +181,67 @@ def rounded_rect_path(cr, x, y, w, h, r):
 
 
 # --------------------------------------------------------------------------- #
+# Background mode: start at login, tray icon                                  #
+# --------------------------------------------------------------------------- #
+
+def launch_command(script: Path | None = None, data_home: Path | None = None) -> list[str]:
+    """Command that starts this app: the installed launcher when the app was
+    installed with install.sh, otherwise the interpreter and this script."""
+    script = (script or Path(__file__)).resolve()
+    data_home = data_home or DATA_HOME
+    installed = data_home / "wt-platoon" / "wt-platoon.py"
+    launcher = Path.home() / ".local" / "bin" / "wt-platoon"
+    if installed.exists() and installed.resolve() == script and launcher.exists():
+        return [str(launcher)]
+    return [sys.executable, str(script)]
+
+
+def _desktop_arg(arg: str) -> str:
+    """One argument of a .desktop Exec line (quoted, special characters escaped)."""
+    arg = re.sub(r'(["`$\\])', r"\\\1", arg)
+    return '"' + arg.replace("%", "%%") + '"'
+
+
+def autostart_entry(command: list[str]) -> str:
+    exec_line = " ".join(_desktop_arg(a) for a in [*command, "--background"])
+    return ("[Desktop Entry]\nType=Application\nName=WT-Platoon\n"
+            "Comment=War Thunder squadron manager\n"
+            f"Exec={exec_line}\nIcon={APP_ID}\nTerminal=false\n"
+            "X-GNOME-Autostart-enabled=true\n")
+
+
+def set_autostart(enabled: bool, path: Path = AUTOSTART_FILE,
+                  command: list[str] | None = None) -> None:
+    """Create or remove the start-at-login entry (OSError on failure)."""
+    if enabled:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(autostart_entry(command or launch_command()), encoding="utf-8")
+    else:
+        path.unlink(missing_ok=True)
+
+
+def tray_icon_theme_path() -> str:
+    """Folder that holds hicolor/symbolic/apps/<icon>.svg: the installed one,
+    or the one next to this script when running from a checkout."""
+    relative = Path("hicolor/symbolic/apps") / f"{TRAY_ICON}.svg"
+    for base in (DATA_HOME / "icons", Path(__file__).resolve().parent / "data" / "icons"):
+        if (base / relative).exists():
+            return str(base)
+    return ""
+
+
+def due_for_fetch(data: dict | None, hours: float, now: dt.datetime) -> bool:
+    """True when the squadron data is older than ``hours`` (or missing)."""
+    if not data:
+        return True
+    try:
+        age = now - dt.datetime.fromisoformat(data["fetched_at"])
+    except (KeyError, ValueError):
+        return True
+    return age.total_seconds() >= hours * 3600
+
+
+# --------------------------------------------------------------------------- #
 # Config                                                                      #
 # --------------------------------------------------------------------------- #
 
@@ -182,6 +250,7 @@ def load_config() -> dict:
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "", "discord_names": False, "discord_weekly": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
+        "background": False, "autostart": False, "fetch_hours": 6,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -1087,7 +1156,32 @@ class SettingsDialog(Adw.PreferencesWindow):
             self.language_codes.index(chosen) if chosen in self.language_codes else 0)
         language_group.add(self.language_row)
 
+        background_group = Adw.PreferencesGroup(title=tr("Background"))
+        self.background_row = Adw.SwitchRow(
+            title=tr("Run in background"),
+            subtitle=tr("Closing the window keeps WT-Platoon running with a system "
+                        "tray icon, and the squadron is fetched regularly. On GNOME, "
+                        "the AppIndicator extension is needed to see the icon."),
+        )
+        self.background_row.set_active(bool(app_window.cfg.get("background")))
+        self.autostart_row = Adw.SwitchRow(
+            title=tr("Start at login"),
+            subtitle=tr("Starts hidden, in the tray, when you log in."),
+        )
+        self.autostart_row.set_active(bool(app_window.cfg.get("autostart")))
+        self.autostart_row.set_sensitive(self.background_row.get_active())
+        self.fetch_hours = Adw.SpinRow.new_with_range(1, 24, 1)
+        self.fetch_hours.set_title(tr("Fetch every (hours)"))
+        self.fetch_hours.set_subtitle(
+            tr("How often the squadron page is requested while the app runs "
+               "in the background."))
+        self.fetch_hours.set_value(float(app_window.cfg.get("fetch_hours", 6)))
+        background_group.add(self.background_row)
+        background_group.add(self.autostart_row)
+        background_group.add(self.fetch_hours)
+
         page.add(group)
+        page.add(background_group)
         page.add(language_group)
         page.add(discord_group)
         self.add(page)
@@ -1098,13 +1192,25 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
         self.discord_weekly.connect("notify::active", self._on_apply)
+        self.background_row.connect("notify::active", self._on_background_toggled)
+        self.autostart_row.connect("notify::active", self._on_apply)
+        self.fetch_hours.connect("changed", self._on_apply)
         self.connect("close-request", self._on_close)
+
+    def _on_background_toggled(self, *args):
+        on = self.background_row.get_active()
+        self.autostart_row.set_sensitive(on)
+        if not on:
+            self.autostart_row.set_active(False)  # nothing to start without it
+        self._on_apply()
 
     def _on_close(self, *args):
         self._on_apply()  # keep what was typed but not validated
         return False
 
     def _on_apply(self, *args):
+        cfg = self.app_window.cfg
+        before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"))
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
@@ -1113,7 +1219,18 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
-        save_config(self.app_window.cfg)
+        cfg["background"] = self.background_row.get_active()
+        cfg["autostart"] = self.autostart_row.get_active()
+        cfg["fetch_hours"] = int(self.fetch_hours.get_value())
+        save_config(cfg)
+        if before[1] != cfg["autostart"]:
+            try:
+                set_autostart(cfg["autostart"])
+            except OSError as exc:
+                self.app_window.show_toast(tr(
+                    "Could not change the start at login setting: {error}", error=exc))
+        if before[0] != cfg["background"] or before[2] != cfg["fetch_hours"]:
+            self.app_window.apply_background()
 
 
 # --------------------------------------------------------------------------- #
@@ -1429,6 +1546,12 @@ class MainWindow(Adw.ApplicationWindow):
         self.toast_overlay.set_child(toolbar)
         self.set_content(self.toast_overlay)
 
+        self.tray = None
+        self._held = False
+        self._timer = 0
+        self.connect("close-request", self._on_close_request)
+        self.apply_background()
+
         # startup behaviour:
         #  - season schedule fetched unconditionally
         #  - tag configured -> auto-fetch the squadron list, else welcome dialog
@@ -1554,6 +1677,52 @@ class MainWindow(Adw.ApplicationWindow):
     def open_settings(self, *args):
         SettingsDialog(self).present()
 
+    # ---- background mode ---------------------------------------------------- #
+
+    def can_start_hidden(self) -> bool:
+        return bool(self.cfg.get("background") and self.cfg["squadron_tag"])
+
+    def apply_background(self):
+        """Tray icon, periodic fetch and "keep running" follow the settings."""
+        on = bool(self.cfg.get("background"))
+        app = self.get_application()
+        if on and not self._held:
+            app.hold()
+            self._held = True
+        elif not on and self._held:
+            app.release()
+            self._held = False
+        if on and self.tray is None:
+            self.tray = Tray(
+                APP_NAME, TRAY_ICON, tray_icon_theme_path(), self.present,
+                [(tr("Show WT-Platoon"), self.present),
+                 (tr("Refresh now"), lambda: self.on_refresh()),
+                 (tr("Quit"), app.quit)])
+            self.tray.start()
+        elif not on and self.tray is not None:
+            self.tray.stop()
+            self.tray = None
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+        if on:
+            self._timer = GLib.timeout_add_seconds(BACKGROUND_TICK, self._on_tick)
+
+    def _on_close_request(self, *_args):
+        if self.cfg.get("background"):
+            self.set_visible(False)  # keep running in the tray
+            return True
+        return False
+
+    def _on_tick(self):
+        tag = self.cfg["squadron_tag"]
+        hours = float(self.cfg.get("fetch_hours", 6))
+        if tag and due_for_fetch(self.data, hours, dt.datetime.now(dt.timezone.utc)):
+            threading.Thread(target=self._fetch_worker, args=(tag, True),
+                             daemon=True).start()
+            self.on_refresh_schedule()  # keeps the current week up to date
+        return GLib.SOURCE_CONTINUE
+
     def on_refresh(self, *args):
         tag = self.cfg["squadron_tag"]
         if not tag:
@@ -1570,14 +1739,14 @@ class MainWindow(Adw.ApplicationWindow):
         ).start()
         return GLib.SOURCE_REMOVE
 
-    def _fetch_worker(self, tag: str):
+    def _fetch_worker(self, tag: str, background: bool = False):
         try:
             data = cached_squadron(tag)
             fresh = data is None
             if fresh:
                 data = fetch_squadron(tag)
                 store_squadron(data)
-            GLib.idle_add(self._on_data, data, fresh)
+            GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc))
 
@@ -1595,7 +1764,7 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
 
-    def _on_data(self, data: dict, fresh: bool = True):
+    def _on_data(self, data: dict, fresh: bool = True, background: bool = False):
         self.banner.set_revealed(False)
         self.data = data
         note = ""
@@ -1614,6 +1783,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.render_overview()
         self.render_sre_ranking()
         self.render_history()
+        if background:  # periodic fetch: do not move the user around
+            return GLib.SOURCE_REMOVE
         self.view_stack.set_visible_child_name("members")
         if fresh:
             self.show_toast(
@@ -2213,20 +2384,26 @@ def sort_members(members: list[dict], sort_by: str, reverse: bool) -> list[dict]
 # --------------------------------------------------------------------------- #
 
 class App(Adw.Application):
-    def __init__(self):
+    def __init__(self, start_hidden: bool = False):
         super().__init__(
             application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE
         )
+        self.start_hidden = start_hidden  # --background: start in the tray
+        self.win = None
 
     def do_activate(self):
-        win = MainWindow(self)
-        win.present()
+        first = self.win is None
+        if first:
+            self.win = MainWindow(self)
+        if first and self.start_hidden and self.win.can_start_hidden():
+            return  # only the tray icon; the window opens from it
+        self.win.present()
 
 
 def main():
     if "--snapshot" in sys.argv[1:]:
         sys.exit(run_snapshot())
-    App().run([])
+    App(start_hidden="--background" in sys.argv[1:]).run([])
 
 
 if __name__ == "__main__":
