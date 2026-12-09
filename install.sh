@@ -48,8 +48,29 @@ gi.require_version("Adw", "1")
 from gi.repository import Gtk, Adw
 PY
 then
-    echo "Missing dependencies. On Arch / CachyOS:" >&2
-    echo "  sudo pacman -S python-gobject python-cairo gtk4 libadwaita python-requests python-beautifulsoup4" >&2
+    # pick the command for this distribution (ID, then ID_LIKE, from os-release)
+    ids="$( . /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}" )"
+    cmd=""
+    for id in $ids; do
+        case "$id" in
+            arch|cachyos|endeavouros|manjaro)
+                cmd="sudo pacman -S python-gobject python-cairo gtk4 libadwaita python-requests python-beautifulsoup4" ;;
+            debian|ubuntu|linuxmint|pop)
+                cmd="sudo apt install python3-gi python3-gi-cairo gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests python3-bs4" ;;
+            fedora)
+                cmd="sudo dnf install python3-gobject python3-cairo gtk4 libadwaita python3-requests python3-beautifulsoup4" ;;
+            opensuse*|suse)
+                cmd="sudo zypper install python3-gobject python3-gobject-cairo python3-gobject-Gdk typelib-1_0-Gtk-4_0 typelib-1_0-Adw-1 python3-requests python3-beautifulsoup4" ;;
+        esac
+        [ -n "$cmd" ] && break
+    done
+    echo "Missing dependencies (Python 3.10+, GTK 4.12+, libadwaita 1.5+)." >&2
+    if [ -n "$cmd" ]; then
+        echo "On this system:" >&2
+        echo "  $cmd" >&2
+    else
+        echo "See the Requirements section of README.md for your distribution." >&2
+    fi
     exit 1
 fi
 

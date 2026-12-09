@@ -19,6 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - Sort members by rating, activity, name, rank or date joined, in either order.
 
 ### Changed
+- `install.sh` shows the dependency command for the detected distribution (Arch, Debian/Ubuntu, Fedora, openSUSE) when something is missing.
 - Discord message layout: one line per member in the alerts (up to 20 names), ranks on a single line, one footer for the whole message.
 - The app now identifies itself as `wt-platoon/<version> (+project URL)` instead of a Firefox User-Agent.
 - Fewer requests: refreshing within 5 minutes of the last fetch reuses the cached squadron data (also across restarts) and says so, instead of querying warthunder.com again.
