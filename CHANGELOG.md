@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-09
+
 ### Added
 - SRE tab: ranking of the members by personal clan rating (only those above 0, i.e. who played this season), or a message when no member has taken part yet.
 - Overview: one line with the change since the previous record ("Since 04 Dec: arrivals 3, departures 2, average activity +120").
@@ -44,5 +46,6 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/pixtolero/wt-platoon/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pixtolero/wt-platoon/releases/tag/v1.0.0
