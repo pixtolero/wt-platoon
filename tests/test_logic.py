@@ -1,7 +1,7 @@
 """Tests of the parsing and data logic in wt-platoon.py.
 
-GTK is replaced by a stub: only the pure functions are exercised, the
-interface itself is not."""
+GTK is replaced by a stub: only the pure functions are exercised. The real
+interface is tested in test_gui.py."""
 import datetime as dt
 import importlib.util
 import sqlite3
@@ -22,16 +22,29 @@ except ImportError:  # CI installs them; local runs without them skip
 
 
 def load_app():
+    """The application module with GTK stubbed out. The stub only lives while
+    the module is executed, so tests with the real GTK can run in the same
+    process (tests/test_gui.py)."""
     gi = types.ModuleType("gi")
     gi.require_version = lambda *a: None
     repo = MagicMock()
     for name in ("Dialog", "PreferencesWindow", "ApplicationWindow", "Application"):
         setattr(repo.Adw, name, type(name, (), {}))
     gi.repository = repo
+    names = ("gi", "gi.repository", "tray")  # tray.py imports Gio from gi
+    saved = {name: sys.modules.get(name) for name in names}
     sys.modules.update({"gi": gi, "gi.repository": repo})
-    spec = importlib.util.spec_from_file_location("wt_platoon_app", ROOT / "wt-platoon.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules.pop("tray", None)
+    try:
+        spec = importlib.util.spec_from_file_location("wt_platoon_app", ROOT / "wt-platoon.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = value
     return module
 
 
