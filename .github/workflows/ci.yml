@@ -32,6 +32,7 @@ jobs:
     # The real GTK interface under a virtual display. Ubuntu 24.04 ships
     # GTK 4.14 and libadwaita 1.5, the minimum versions the app asks for.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: GTK and test dependencies

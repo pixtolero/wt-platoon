@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
+os.environ.setdefault("GTK_A11Y", "none")  # no accessibility bus in CI
 
 try:
     import bs4  # noqa: F401
@@ -74,6 +75,8 @@ class FakeTray:
 
 @unittest.skipUnless(HAVE_GTK, "GTK 4 / libadwaita / a display are not available")
 class InterfaceTests(unittest.TestCase):
+    counter = 0
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -85,6 +88,10 @@ class InterfaceTests(unittest.TestCase):
             self.app = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.app)
         Adw.init()
+        InterfaceTests.counter += 1  # one application id per test: each registers as primary
+        patcher = patch.object(self.app, "APP_ID", f"io.github.pixtolero.WTPlatoonTest{InterfaceTests.counter}")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.windows = []
         self.fetched = []  # tags requested from the (fake) network
         self.page = squadron(TODAY)
@@ -121,7 +128,9 @@ class InterfaceTests(unittest.TestCase):
         context = GLib.MainContext.default()
         end = time.monotonic() + timeout
         while time.monotonic() < end:
-            while context.pending():
+            for _ in range(500):  # a source that keeps re-arming must not block us
+                if not context.pending():
+                    break
                 context.iteration(False)
             if until():
                 return True
@@ -133,6 +142,7 @@ class InterfaceTests(unittest.TestCase):
         config.update(squadron_tag=tag, language="en", **settings)
         self.app.save_config(config)
         application = self.app.App()
+        application.register(None)  # emits "startup": windows may be added after it
         application.win = self.app.MainWindow(application)
         self.windows.append(application)
         return application, application.win
@@ -156,10 +166,17 @@ class InterfaceTests(unittest.TestCase):
         self.assertTrue(self.app.HISTORY_DB.exists())  # today's snapshot was recorded
 
     def test_first_run_without_a_tag_opens_the_welcome_dialog(self):
-        with patch.object(self.app.MainWindow, "show_welcome") as welcome:
+        calls = []
+
+        def welcome(window):
+            calls.append(window)
+            return GLib.SOURCE_REMOVE  # the idle source must not run again
+
+        with patch.object(self.app.MainWindow, "show_welcome", welcome):
             self.open_window(tag="")
-            self.pump(lambda: welcome.called)
-        self.assertEqual(welcome.call_count, 1)
+            self.pump(lambda: calls)
+            self.pump(timeout=0.3)
+        self.assertEqual(len(calls), 1)
         self.assertEqual(self.fetched, [])
 
     def test_sre_tab_says_so_when_nobody_played(self):
