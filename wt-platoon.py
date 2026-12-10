@@ -387,18 +387,29 @@ def inactive_since(history: list[tuple]) -> dict:
     return since
 
 
-def evolution(members: list, history: list, today: dt.date, days: int | None = None):
-    """Change between the current members and an earlier record: the last one
-    before ``today``, or (``days``) the latest one at least that many days old,
-    falling back to the oldest record. None when there is no earlier record."""
-    earlier = [(d, m) for d, m in history if d < today]
+def earlier_record(history: list, today: dt.date, days: int | None = None,
+                   not_before: dt.date | None = None):
+    """(date, members) of the record to compare with: the last one before
+    ``today``, or (``days``) the latest one at least that many days old,
+    falling back to the oldest. Records before ``not_before`` are ignored.
+    None when there is none."""
+    earlier = [(d, m) for d, m in history
+               if d < today and (not_before is None or d >= not_before)]
     if not earlier:
         return None
     if days:
         old = [x for x in earlier if x[0] <= today - dt.timedelta(days=days)]
-        since, before = old[-1] if old else earlier[0]
-    else:
-        since, before = earlier[-1]
+        return old[-1] if old else earlier[0]
+    return earlier[-1]
+
+
+def evolution(members: list, history: list, today: dt.date, days: int | None = None):
+    """Change between the current members and an earlier record (see
+    ``earlier_record``). None when there is no earlier record."""
+    record = earlier_record(history, today, days)
+    if record is None:
+        return None
+    since, before = record
     current = {m["name"] for m in members}
     active = [m["activity"] for m in members if m["activity"]]
     previous_avg = average_activity(before)
@@ -433,6 +444,20 @@ def sre_ranking(members: list[dict]) -> list[tuple[int, dict]]:
             position, previous = index, m["personal_rating"]
         ranking.append((position, m))
     return ranking
+
+
+def sre_changes(members: list, history: list, today: dt.date, days: int | None = None,
+                not_before: dt.date | None = None):
+    """(since, {name: rating change}) for the members who have a rating, against
+    the record chosen by ``earlier_record``; members absent from that record
+    have no entry. None when there is no earlier record."""
+    record = earlier_record(history, today, days, not_before)
+    if record is None:
+        return None
+    since, before = record
+    changes = {m["name"]: m["personal_rating"] - (before[m["name"]]["rating"] or 0)
+               for m in members if m["personal_rating"] and m["name"] in before}
+    return since, changes
 
 
 def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
@@ -854,6 +879,21 @@ def _alert_embed(group: list, title: str, summary: str, color: int,
     return {"title": title, "description": "\n".join(lines), "color": color}
 
 
+def _sre_embed(ranking: list, total: int, changes: dict) -> dict:
+    """The clan-rating ranking (names only: callers check the setting)."""
+    shown = ranking[:DISCORD_LIST_MAX]
+    width = len(str(shown[-1][0]))
+    lines = [tr("Participants: {count} of {total}", count=len(ranking), total=total), ""]
+    for position, m in shown:
+        change = changes.get(m["name"])
+        lines.append(f"`{position:>{width}}.` **{_discord_text(m['name'])}** · "
+                     f"{m['personal_rating']:,}" + (f" ({change:+,})" if change else ""))
+    if len(ranking) > len(shown):
+        lines.append(tr("+{count} more", count=len(ranking) - len(shown)))
+    return {"title": tr("SRE ranking (clan rating)"),
+            "description": "\n".join(lines), "color": 0xF1C40F}
+
+
 def build_discord_payload(data: dict, history: list | None = None,
                           names: bool = False, weekly: bool = False) -> dict:
     """Summary embed plus activity alerts. Member names are only included
@@ -895,6 +935,10 @@ def build_discord_payload(data: dict, history: list | None = None,
     if weekly and ev:
         embeds[0]["description"] = tr("Weekly summary since {date}",
                                       date=fmt_day_month_abbr(ev["since"]))
+    ranking = sre_ranking(members)
+    if names and ranking:
+        record = sre_changes(members, history or [], today, 7 if weekly else None)
+        embeds.append(_sre_embed(ranking, len(members), record[1] if record else {}))
     critical = [m for m in members
                 if m["activity"] is not None and m["activity"] < ALERT_CRITICAL]
     watch = [m for m in members
@@ -1145,10 +1189,7 @@ class SettingsDialog(Adw.PreferencesWindow):
 
         language_group = Adw.PreferencesGroup()
         self.language_codes = ["auto", *LANGUAGES]
-        self.language_row = Adw.ComboRow(
-            title=tr("Language"),
-            subtitle=tr("Restart the app to apply the language."),
-        )
+        self.language_row = Adw.ComboRow(title=tr("Language"))
         self.language_row.set_model(Gtk.StringList.new(
             [tr("Automatic"), *LANGUAGES.values()]))
         chosen = app_window.cfg.get("language", "auto")
@@ -1210,7 +1251,8 @@ class SettingsDialog(Adw.PreferencesWindow):
 
     def _on_apply(self, *args):
         cfg = self.app_window.cfg
-        before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"))
+        before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"),
+                  cfg.get("language"))
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
@@ -1231,6 +1273,8 @@ class SettingsDialog(Adw.PreferencesWindow):
                     "Could not change the start at login setting: {error}", error=exc))
         if before[0] != cfg["background"] or before[2] != cfg["fetch_hours"]:
             self.app_window.apply_background()
+        if before[3] != cfg["language"]:  # rebuild the window in the new language
+            GLib.idle_add(self.app_window.get_application().rebuild_window)
 
 
 # --------------------------------------------------------------------------- #
@@ -1238,8 +1282,13 @@ class SettingsDialog(Adw.PreferencesWindow):
 # --------------------------------------------------------------------------- #
 
 class MainWindow(Adw.ApplicationWindow):
-    def __init__(self, app):
+    _css_loaded = False
+
+    def __init__(self, app, state: dict | None = None):
+        """``state`` (data, schedule, view) carries the display over when the
+        window is rebuilt, e.g. after a language change."""
         super().__init__(application=app, title=APP_NAME)
+        self._dead = False  # set once the window is replaced
         self.cfg = load_config()
         set_language(self.cfg["language"])  # before any widget text is built
         self.data = None
@@ -1247,12 +1296,14 @@ class MainWindow(Adw.ApplicationWindow):
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
 
-        css = Gtk.CssProvider()
-        css.load_from_string(STYLE_CSS)
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), css,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
-        )
+        if not MainWindow._css_loaded:
+            css = Gtk.CssProvider()
+            css.load_from_string(STYLE_CSS)
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), css,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            )
+            MainWindow._css_loaded = True
 
         self.toast_overlay = Adw.ToastOverlay()
         self.banner = Adw.Banner(button_label=tr("Open settings"))
@@ -1555,11 +1606,14 @@ class MainWindow(Adw.ApplicationWindow):
         # startup behaviour:
         #  - season schedule fetched unconditionally
         #  - tag configured -> auto-fetch the squadron list, else welcome dialog
-        GLib.idle_add(self.on_refresh_schedule)
-        if self.cfg["squadron_tag"]:
-            GLib.idle_add(self.on_refresh)
+        if state:
+            GLib.idle_add(self._restore, state)
         else:
-            GLib.idle_add(self.show_welcome)
+            GLib.idle_add(self.on_refresh_schedule)
+            if self.cfg["squadron_tag"]:
+                GLib.idle_add(self.on_refresh)
+            else:
+                GLib.idle_add(self.show_welcome)
 
     # ---- widgets ----------------------------------------------------------- #
 
@@ -1679,6 +1733,36 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ---- background mode ---------------------------------------------------- #
 
+    def snapshot_state(self) -> dict:
+        return {"data": self.data, "schedule": self.schedule,
+                "view": self.view_stack.get_visible_child_name()}
+
+    def _restore(self, state: dict):
+        """Show again what the replaced window was showing, without fetching."""
+        if state["data"]:
+            self._on_data(state["data"], False, True)
+        elif self.cfg["squadron_tag"]:
+            self.on_refresh()
+        if state["schedule"]:
+            self._on_schedule(state["schedule"])
+        else:
+            self.on_refresh_schedule()
+        self.view_stack.set_visible_child_name(state["view"])
+        return GLib.SOURCE_REMOVE
+
+    def shutdown(self):
+        """Release everything this window holds, before it is replaced."""
+        self._dead = True
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+        if self.tray is not None:
+            self.tray.stop()
+            self.tray = None
+        if self._held:
+            self.get_application().release()
+            self._held = False
+
     def can_start_hidden(self) -> bool:
         return bool(self.cfg.get("background") and self.cfg["squadron_tag"])
 
@@ -1765,6 +1849,8 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._on_schedule_error, str(exc))
 
     def _on_data(self, data: dict, fresh: bool = True, background: bool = False):
+        if self._dead:
+            return GLib.SOURCE_REMOVE
         self.banner.set_revealed(False)
         self.data = data
         note = ""
@@ -1797,17 +1883,25 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str):
+        if self._dead:
+            return GLib.SOURCE_REMOVE
         self.banner.set_title(message[:150])
         self.banner.set_revealed(True)
         return GLib.SOURCE_REMOVE
 
     def _on_schedule(self, sched: dict):
+        if self._dead:
+            return GLib.SOURCE_REMOVE
         self.schedule = sched
         self.render_schedule()
         self.render_history()  # curves are limited to the current season
+        if self.data:
+            self.render_sre_ranking()  # its evolution starts at the season start
         return GLib.SOURCE_REMOVE
 
     def _on_schedule_error(self, message: str):
+        if self._dead:
+            return GLib.SOURCE_REMOVE
         self.sre_title.set_text(tr("SRE — season schedule unavailable"))
         self.sre_updated.set_text(message[:200])
         child = self.sre_weeks_list.get_first_child()
@@ -2244,19 +2338,38 @@ class MainWindow(Adw.ApplicationWindow):
             self.sre_ranking_note.set_text(
                 tr("No member has taken part in the SRE yet."))
             return
-        self.sre_ranking_note.set_text(tr(
-            "Participants: {count} of {total}",
-            count=len(ranking), total=len(members)))
+        note = tr("Participants: {count} of {total}", count=len(ranking), total=len(members))
+        today = dt.date.fromisoformat(self.data["fetched_at"][:10])
+        season_start = self.schedule["season_start"] if self.schedule else None
+        record = sre_changes(members, self.history, today, not_before=season_start)
+        since, changes = record if record else (None, {})
+        if since:
+            note += " · " + tr("Rating change since {date}", date=fmt_day_month_abbr(since))
+        self.sre_ranking_note.set_text(note)
+        low = int(self.cfg["min_rating"])
         for position, m in ranking:
             row = Adw.ActionRow(use_markup=False, title=m["name"],
                                 subtitle=rank_label(m["rank"]))
             number = Gtk.Label(label=str(position), width_chars=3, xalign=1.0)
             number.set_css_classes(["heading", "numeric"])
             row.add_prefix(number)
-            rating = Gtk.Label(label=f"{m['personal_rating']:,}")
+            rating = Gtk.Label(label=f"{m['personal_rating']:,}", xalign=1.0)
             rating.set_css_classes(["title-4", "numeric"])
             rating.set_tooltip_text(tr("Clan rating"))
-            row.add_suffix(rating)
+            values = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+            values.append(rating)
+            change = changes.get(m["name"])
+            if change is not None:
+                delta = Gtk.Label(label=f"{change:+,}" if change else "±0", xalign=1.0)
+                delta.set_css_classes(
+                    ["caption", "numeric",
+                     "success" if change > 0 else "error" if change < 0 else "dim-label"])
+                values.append(delta)
+            row.add_suffix(values)
+            if m["personal_rating"] <= low:  # same marker as the members list
+                icon = Gtk.Image.new_from_icon_name("eye-open-negative-filled-symbolic")
+                icon.set_tooltip_text(tr("At or below rating threshold"))
+                row.add_suffix(icon)
             self.sre_ranking_list.append(row)
 
     def render_schedule(self):
@@ -2353,6 +2466,8 @@ class MainWindow(Adw.ApplicationWindow):
             self.sre_weeks_list.append(row)
 
     def show_toast(self, text: str):
+        if self._dead:
+            return
         self.toast_overlay.add_toast(Adw.Toast.new(text))
 
 
@@ -2390,6 +2505,19 @@ class App(Adw.Application):
         )
         self.start_hidden = start_hidden  # --background: start in the tray
         self.win = None
+
+    def rebuild_window(self):
+        """Replace the window by a new one (language change), keeping the
+        displayed data and the open tab."""
+        old = self.win
+        state, size = old.snapshot_state(), (old.get_width(), old.get_height())
+        old.shutdown()  # frees the tray and the hold; the old window keeps the app alive
+        self.win = MainWindow(self, state)
+        if all(size):
+            self.win.set_default_size(*size)
+        self.win.present()
+        old.destroy()
+        self.win.open_settings()
 
     def do_activate(self):
         first = self.win is None

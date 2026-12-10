@@ -7,6 +7,7 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - Squadron Battles season schedule and ranking of the participants by clan rating
 - CSV export (to your home directory)
 - History: arrivals, departures, activity curves and inactivity alerts
+- SRE ranking by clan rating with its evolution, also sent in the Discord summary
 - Background mode: system tray icon, start at login and a squadron fetch every few hours
 
 ## Screenshots
@@ -61,7 +62,7 @@ the same run sends it (at most once every 7 days).
 
 ## Languages
 
-English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. `translations.py` and `tray.py` must sit next to `wt-platoon.py`.
+English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (applied immediately). Translations live in `translations.py`; improvements are welcome. `translations.py` and `tray.py` must sit next to `wt-platoon.py`.
 
 ## Data and privacy
 

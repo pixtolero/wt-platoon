@@ -110,7 +110,6 @@ CATALOG["fr"] = {
     "Webhook URL": "URL du webhook",
     "Language": "Langue",
     "Automatic": "Automatique",
-    "Restart the app to apply the language.": "Relancez l'application pour appliquer la langue.",
     "Open settings": "Ouvrir les réglages",
     "Refresh": "Actualiser",
     "Export CSV": "Exporter en CSV",
@@ -223,7 +222,6 @@ CATALOG["es"] = {
     "Webhook URL": "URL del webhook",
     "Language": "Idioma",
     "Automatic": "Automático",
-    "Restart the app to apply the language.": "Reinicia la aplicación para aplicar el idioma.",
     "Open settings": "Abrir ajustes",
     "Refresh": "Actualizar",
     "Export CSV": "Exportar a CSV",
@@ -336,7 +334,6 @@ CATALOG["it"] = {
     "Webhook URL": "URL del webhook",
     "Language": "Lingua",
     "Automatic": "Automatica",
-    "Restart the app to apply the language.": "Riavvia l'applicazione per applicare la lingua.",
     "Open settings": "Apri le impostazioni",
     "Refresh": "Aggiorna",
     "Export CSV": "Esporta in CSV",
@@ -449,7 +446,6 @@ CATALOG["de"] = {
     "Webhook URL": "Webhook-URL",
     "Language": "Sprache",
     "Automatic": "Automatisch",
-    "Restart the app to apply the language.": "Starte die App neu, um die Sprache zu übernehmen.",
     "Open settings": "Einstellungen öffnen",
     "Refresh": "Aktualisieren",
     "Export CSV": "Als CSV exportieren",
@@ -562,7 +558,6 @@ CATALOG["ru"] = {
     "Webhook URL": "URL вебхука",
     "Language": "Язык",
     "Automatic": "Автоматически",
-    "Restart the app to apply the language.": "Перезапустите приложение, чтобы применить язык.",
     "Open settings": "Открыть настройки",
     "Refresh": "Обновить",
     "Export CSV": "Экспорт в CSV",
@@ -785,3 +780,8 @@ CATALOG["es"].update({"Background": "Segundo plano", "Run in background": "Ejecu
 CATALOG["it"].update({"Background": "Sfondo", "Run in background": "Esegui in background", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "Chiudendo la finestra WT-Platoon resta attivo con un'icona nell'area di notifica e lo squadrone viene aggiornato regolarmente. In GNOME serve l'estensione AppIndicator per vedere l'icona.", "Start at login": "Avvia all'accesso", "Starts hidden, in the tray, when you log in.": "Si avvia nascosto, nell'area di notifica, quando accedi.", "Fetch every (hours)": "Aggiorna ogni (ore)", "How often the squadron page is requested while the app runs in the background.": "Ogni quanto viene richiesta la pagina dello squadrone mentre l'app è in background.", "Show WT-Platoon": "Mostra WT-Platoon", "Refresh now": "Aggiorna ora", "Quit": "Esci", "Could not change the start at login setting: {error}": "Impossibile cambiare l'avvio all'accesso: {error}"})
 CATALOG["de"].update({"Background": "Hintergrund", "Run in background": "Im Hintergrund ausführen", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "Beim Schließen des Fensters läuft WT-Platoon mit einem Symbol im Infobereich weiter und ruft die Staffel regelmäßig ab. Unter GNOME wird die AppIndicator-Erweiterung benötigt, um das Symbol zu sehen.", "Start at login": "Beim Anmelden starten", "Starts hidden, in the tray, when you log in.": "Startet beim Anmelden versteckt im Infobereich.", "Fetch every (hours)": "Abrufen alle (Stunden)", "How often the squadron page is requested while the app runs in the background.": "Wie oft die Staffelseite abgefragt wird, solange die App im Hintergrund läuft.", "Show WT-Platoon": "WT-Platoon anzeigen", "Refresh now": "Jetzt aktualisieren", "Quit": "Beenden", "Could not change the start at login setting: {error}": "Autostart konnte nicht geändert werden: {error}"})
 CATALOG["ru"].update({"Background": "Фон", "Run in background": "Работать в фоне", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "При закрытии окна WT-Platoon продолжает работать со значком в области уведомлений и регулярно загружает данные полка. В GNOME для значка нужно расширение AppIndicator.", "Start at login": "Запускать при входе", "Starts hidden, in the tray, when you log in.": "Запускается скрытым, в области уведомлений, при входе в систему.", "Fetch every (hours)": "Загружать каждые (часы)", "How often the squadron page is requested while the app runs in the background.": "Как часто запрашивается страница полка, пока приложение работает в фоне.", "Show WT-Platoon": "Показать WT-Platoon", "Refresh now": "Обновить сейчас", "Quit": "Выйти", "Could not change the start at login setting: {error}": "Не удалось изменить автозапуск: {error}"})
+CATALOG["fr"].update({"Rating change since {date}": "Évolution du rating depuis le {date}"})
+CATALOG["es"].update({"Rating change since {date}": "Cambio de rating desde el {date}"})
+CATALOG["it"].update({"Rating change since {date}": "Variazione del rating dal {date}"})
+CATALOG["de"].update({"Rating change since {date}": "Rating-Änderung seit {date}"})
+CATALOG["ru"].update({"Rating change since {date}": "Изменение рейтинга с {date}"})

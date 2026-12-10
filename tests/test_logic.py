@@ -126,6 +126,56 @@ class LogicTests(unittest.TestCase):
         self.assertFalse(self.app.due_for_fetch(at(5.9), 6, now))
         self.assertTrue(self.app.due_for_fetch(at(6), 6, now))
 
+    def test_sre_changes_compare_with_the_earlier_record(self):
+        import datetime as dt
+        day = dt.date
+        history = [(day(2026, 11, 20), {"zed": {"rating": 100, "activity": 1}}),
+                   (day(2026, 12, 2), {"zed": {"rating": 1000, "activity": 1},
+                                       "bob": {"rating": None, "activity": 0},
+                                       "ann": {"rating": 700, "activity": 1}}),
+                   (day(2026, 12, 9), {"zed": {"rating": 1300, "activity": 1},
+                                       "bob": {"rating": 0, "activity": 0},
+                                       "ann": {"rating": 650, "activity": 1}})]
+        people = [member("zed", 0, rating=1500), member("bob", 0, rating=200),
+                  member("ann", 0, rating=650), member("new", 0, rating=50),
+                  member("idle", 0, rating=0)]
+        today = day(2026, 12, 10)
+        since, changes = self.app.sre_changes(people, history, today)
+        self.assertEqual(since, day(2026, 12, 9))
+        # a member without a record has no entry; no rating means not ranked
+        self.assertEqual(changes, {"zed": 200, "bob": 200, "ann": 0})
+        since, changes = self.app.sre_changes(people, history, today, days=7)
+        self.assertEqual((since, changes["zed"], changes["ann"]), (day(2026, 12, 2), 500, -50))
+        # records before the season start are ignored
+        since, changes = self.app.sre_changes(people, history, today, days=14,
+                                              not_before=day(2026, 12, 1))
+        self.assertEqual(since, day(2026, 12, 2))
+        self.assertIsNone(self.app.sre_changes(people, history, day(2026, 11, 20)))
+        self.assertIsNone(self.app.sre_changes(people, [], today))
+
+    def test_discord_payload_has_the_sre_ranking_with_names_only(self):
+        import datetime as dt
+        people = [member("zed", 50, rating=1500), member("bob", 50, rating=900),
+                  member("idle", 50, rating=0)]
+        data = {"name": "S", "tag": "T", "members_count": 3, "members": people,
+                "fetched_at": "2026-12-10T08:00:00+00:00"}
+        history = [(dt.date(2026, 12, 3), {"zed": {"rating": 1300, "activity": 1},
+                                           "bob": {"rating": 900, "activity": 1}})]
+        titles = lambda p: [e["title"] for e in p["embeds"]]  # noqa: E731
+        self.app.set_language("en")
+        payload = self.app.build_discord_payload(data, history, names=True, weekly=True)
+        embed = payload["embeds"][1]
+        self.assertEqual(embed["title"], "SRE ranking (clan rating)")
+        self.assertEqual(embed["description"].split("\n")[2:],
+                         ["`1.` **zed** · 1,500 (+200)", "`2.` **bob** · 900"])
+        self.assertNotIn("SRE ranking (clan rating)", titles(
+            self.app.build_discord_payload(data, history, names=False)))
+        many = [member(f"m{i:02d}", 50, rating=1000 + i) for i in range(25)]
+        data["members"], data["members_count"] = many, 25
+        text = self.app.build_discord_payload(data, [], names=True)["embeds"][1]["description"]
+        self.assertIn("`20.` ", text)
+        self.assertIn("+5 more", text)
+
     def test_sre_ranking(self):
         people = [member("bob", 0, rating=900), member("zed", 0, rating=1500),
                   member("Alice", 0, rating=900), member("idle", 50, rating=0),

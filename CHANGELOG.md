@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- SRE ranking: change of each member's rating since the previous record (never before the season start), and the same low-rating marker as the members list.
+- Discord: the SRE ranking (top 20 with their change) is part of the summary embed, weekly or manual, when member names are enabled.
+
+### Changed
+- The language is applied immediately (the window is rebuilt, keeping the data and the open tab); no restart needed.
+
 ## [1.2.0] - 2026-12-09
 
 ### Added
