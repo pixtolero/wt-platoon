@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-12
+
+### Fixed
+- System packages (deb, RPM, Arch) no longer bundle desktop and icon cache files (`mimeinfo.cache`, `icon-theme.cache`), which conflicted with the files owned by `desktop-file-utils` and `hicolor-icon-theme` at install time.
+
 ## [1.2.0] - 2026-12-09
 
 ### Added
@@ -51,7 +56,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.1...HEAD
+[1.2.1]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/pixtolero/wt-platoon/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/pixtolero/wt-platoon/releases/tag/v1.0.0
