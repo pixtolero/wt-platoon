@@ -48,8 +48,10 @@ install: $(SOURCES)
 	    $(DESTDIR)$(ICONDIR)/scalable/apps/$(APP_ID).svg
 	install -m644 data/icons/hicolor/symbolic/apps/$(APP_ID)-symbolic.svg \
 	    $(DESTDIR)$(ICONDIR)/symbolic/apps/$(APP_ID)-symbolic.svg
-	-update-desktop-database $(DESTDIR)$(DESKTOPDIR)
-	-gtk-update-icon-cache -q -t $(DESTDIR)$(ICONDIR)
+ifeq ($(strip $(DESTDIR)),)
+	-update-desktop-database $(DESKTOPDIR)
+	-gtk-update-icon-cache -q -t $(ICONDIR)
+endif
 
 install-systemd: install $(UNITS)
 	install -d $(DESTDIR)$(UNITDIR)
