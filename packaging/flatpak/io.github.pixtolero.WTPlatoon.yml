@@ -1,0 +1,23 @@
+app-id: io.github.pixtolero.WTPlatoon
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: wt-platoon
+finish-args:
+  - --share=network                          # War Thunder API pages, forum
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher   # tray icon
+  - --own-name=org.kde.*
+modules:
+  - python-deps.json
+  - name: wt-platoon
+    buildsystem: simple
+    build-commands:
+      - make install PREFIX=/app
+    sources:
+      - type: dir
+        path: ../..
