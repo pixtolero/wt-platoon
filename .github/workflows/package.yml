@@ -52,9 +52,9 @@ jobs:
         run: |
           dnf install -y rpm-build make
           VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' wt-platoon.py | head -n1)"
-          tar --exclude .git --transform "s,^\.,wt-platoon-$VERSION/," -czf "wt-platoon-$VERSION.tar.gz" .
+          tar --exclude .git --transform "s,^\.,wt-platoon-$VERSION/," -czf "/tmp/wt-platoon-$VERSION.tar.gz" .
           mkdir -p "$HOME/rpmbuild"/{SOURCES,SPECS,RPMS,SRPMS,BUILD}
-          cp "wt-platoon-$VERSION.tar.gz" "$HOME/rpmbuild/SOURCES/"
+          cp "/tmp/wt-platoon-$VERSION.tar.gz" "$HOME/rpmbuild/SOURCES/"
           sed "s/@VERSION@/$VERSION/" packaging/rpm/wt-platoon.spec > "$HOME/rpmbuild/SPECS/wt-platoon.spec"
           rpmbuild -bb "$HOME/rpmbuild/SPECS/wt-platoon.spec"
           mkdir dist && cp "$HOME"/rpmbuild/RPMS/noarch/*.rpm dist/
@@ -74,10 +74,10 @@ jobs:
         run: |
           pacman -Syu --noconfirm tar gzip
           VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' wt-platoon.py | head -n1)"
-          tar --exclude .git --transform "s,^\.,wt-platoon-$VERSION/," -czf "wt-platoon-$VERSION.tar.gz" .
+          tar --exclude .git --transform "s,^\.,wt-platoon-$VERSION/," -czf "/tmp/wt-platoon-$VERSION.tar.gz" .
           mkdir pkgbuild
           sed "s/@VERSION@/$VERSION/" packaging/arch/PKGBUILD > pkgbuild/PKGBUILD
-          cp "wt-platoon-$VERSION.tar.gz" pkgbuild/
+          cp "/tmp/wt-platoon-$VERSION.tar.gz" pkgbuild/
           useradd -m builder
           chown -R builder pkgbuild
           cd pkgbuild && su builder -c "makepkg -f --noprogressbar --nocheck"

@@ -26,7 +26,6 @@ rating history and a tray integration.
 
 %install
 make install DESTDIR=%{buildroot} PREFIX=/usr
-install -Dm644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE
 
 %files
 %license LICENSE
