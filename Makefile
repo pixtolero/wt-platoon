@@ -55,10 +55,19 @@ endif
 
 install-systemd: install $(UNITS)
 	install -d $(DESTDIR)$(UNITDIR)
-	install -m644 data/wt-platoon-snapshot.service $(DESTDIR)$(UNITDIR)
+	sed 's|^ExecStart=.*|ExecStart=$(BINDIR)/wt-platoon --snapshot|' \
+	    data/wt-platoon-snapshot.service > $(DESTDIR)$(UNITDIR)/wt-platoon-snapshot.service
+	chmod 644 $(DESTDIR)$(UNITDIR)/wt-platoon-snapshot.service
 	install -m644 data/wt-platoon-snapshot.timer $(DESTDIR)$(UNITDIR)
-	-systemctl --user daemon-reload
-	-systemctl --user enable --now wt-platoon-snapshot.timer
+ifeq ($(strip $(DESTDIR)),)
+	@if [ "$$(id -u)" = 0 ]; then \
+	    echo "Each user enables the timer with:"; \
+	    echo "  systemctl --user daemon-reload && systemctl --user enable --now wt-platoon-snapshot.timer"; \
+	else \
+	    systemctl --user daemon-reload; \
+	    systemctl --user enable --now wt-platoon-snapshot.timer; \
+	fi
+endif
 
 uninstall:
 	-systemctl --user disable --now wt-platoon-snapshot.timer

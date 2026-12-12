@@ -25,6 +25,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import xml.etree.ElementTree as ET
@@ -58,6 +59,7 @@ AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".conf
                   / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
 BACKGROUND_TICK = 600  # seconds between checks of the age of the data
+IN_FLATPAK = Path("/.flatpak-info").exists()
 UA = {
     "User-Agent": f"wt-platoon/{__version__} (+https://github.com/pixtolero/wt-platoon)",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
@@ -185,8 +187,16 @@ def rounded_rect_path(cr, x, y, w, h, r):
 # --------------------------------------------------------------------------- #
 
 def launch_command(script: Path | None = None, data_home: Path | None = None) -> list[str]:
-    """Command that starts this app: the installed launcher when the app was
-    installed with install.sh, otherwise the interpreter and this script."""
+    """Command that starts this app: the package's wrapper when it names one, the
+    installed launcher when the app was installed with install.sh, otherwise the
+    interpreter and this script."""
+    wrapper = os.environ.get("WT_PLATOON_LAUNCHER")  # set by package.nix
+    if wrapper:
+        # a profile link to the same wrapper survives upgrades, the store path not
+        on_path = shutil.which("wt-platoon")
+        if on_path and os.path.realpath(on_path) == os.path.realpath(wrapper):
+            return [on_path]
+        return [wrapper]
     script = (script or Path(__file__)).resolve()
     data_home = data_home or DATA_HOME
     installed = data_home / "wt-platoon" / "wt-platoon.py"
@@ -239,6 +249,17 @@ def due_for_fetch(data: dict | None, hours: float, now: dt.datetime) -> bool:
     except (KeyError, ValueError):
         return True
     return age.total_seconds() >= hours * 3600
+
+
+def retry_allowed(failures: int, last_failure: dt.datetime | None, hours: float,
+                  now: dt.datetime) -> bool:
+    """After failed fetches, wait longer each time (10, 20, 40 minutes...), up
+    to the chosen fetch interval."""
+    if not failures or last_failure is None:
+        return True
+    delay = min(BACKGROUND_TICK * 2 ** min(failures - 1, 16), hours * 3600)
+    # a minute of slack, so that a timer tick is not missed by a few seconds
+    return (now - last_failure).total_seconds() >= delay - 60
 
 
 # --------------------------------------------------------------------------- #
@@ -299,9 +320,9 @@ def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
     Returns False without writing if members are missing from the list, as a
     partial page would later look like departures.
     """
-    members = data["members"]
-    if len(members) < data["members_count"]:
+    if not is_complete(data):
         return False
+    members = data["members"]
     tag, day = data["tag"].lower(), data["fetched_at"][:10]
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db:
@@ -387,6 +408,11 @@ def inactive_since(history: list[tuple]) -> dict:
     return since
 
 
+def is_complete(data: dict) -> bool:
+    """False when members announced by the page are missing from the list."""
+    return len(data["members"]) >= data["members_count"]
+
+
 def evolution(members: list, history: list, today: dt.date, days: int | None = None):
     """Change between the current members and an earlier record: the last one
     before ``today``, or (``days``) the latest one at least that many days old,
@@ -435,13 +461,17 @@ def sre_ranking(members: list[dict]) -> list[tuple[int, dict]]:
     return ranking
 
 
+def recorded_days(history: list, start: dt.date) -> int:
+    """Number of recorded days from ``start`` on."""
+    return sum(1 for day, _ in history if day >= start)
+
+
 def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
     """Members at zero activity for ``limit`` or more recorded days in a row,
     longest first. ``last_active`` is the last recorded day with some activity
     (None if none was recorded since the history started)."""
     if not history:
         return []
-    today = history[-1][0]
     since = inactive_since(history)
     last_seen: dict = {}
     for day, snapshot in history:
@@ -453,7 +483,7 @@ def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
         start = since.get(m["name"])
         if m["activity"] != 0 or start is None:
             continue
-        days = (today - start).days + 1
+        days = recorded_days(history, start)
         if days < limit:
             continue
         seen = last_seen.get(m["name"])
@@ -761,9 +791,13 @@ def fetch_season_schedule() -> dict:
     resp = requests.get(url, headers=UA, timeout=20)
     resp.raise_for_status()
     root = ET.fromstring(resp.content)
-    item = root.find("channel/item")
-    if item is None:
+    items = root.findall("channel/item")
+    if not items:
         raise ValueError(tr("RSS feed has no item"))
+    # a topic feed lists the newest post first: replies must not hide the
+    # opening post, which holds the schedule
+    item = next((i for i in reversed(items)
+                 if WEEK_RE.search(i.findtext("description") or "")), items[0])
     title = (item.findtext("title") or "").strip()
     description = (item.findtext("description") or "").strip()
 
@@ -874,7 +908,9 @@ def build_discord_payload(data: dict, history: list | None = None,
     ]
     # change since the last record before today (weekly: about a week ago)
     today = dt.date.fromisoformat(stamp[:10])
-    ev = evolution(members, history or [], today, 7 if weekly else None)
+    # (an incomplete list would report the missing members as departures)
+    ev = (evolution(members, history or [], today, 7 if weekly else None)
+          if is_complete(data) else None)
     joined, left = (ev["joined"], ev["left"]) if ev else ([], [])
     # Discord puts three inline fields per row
     if ev and ev["avg_change"] is not None:
@@ -965,8 +1001,8 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     """Send the weekly summary when it is enabled and due. Returns True if sent;
     raises ValueError (without the webhook URL) when Discord cannot be reached."""
     webhook = cfg.get("discord_webhook", "")
-    if not (cfg.get("discord_weekly") and webhook):
-        return False
+    if not (cfg.get("discord_weekly") and webhook and is_complete(data)):
+        return False  # incomplete: try again with the next fetch
     today = dt.date.fromisoformat(data["fetched_at"][:10])
     if not weekly_due(today, path):
         return False
@@ -1090,6 +1126,7 @@ class SettingsDialog(Adw.PreferencesWindow):
     def __init__(self, app_window: "MainWindow"):
         super().__init__(transient_for=app_window, modal=True)
         self.app_window = app_window
+        self.initial_tag = app_window.cfg["squadron_tag"]
 
         page = Adw.PreferencesPage(title=tr("General"))
         group = Adw.PreferencesGroup(
@@ -1170,6 +1207,8 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.autostart_row.set_active(bool(app_window.cfg.get("autostart")))
         self.autostart_row.set_sensitive(self.background_row.get_active())
+        # a Flatpak cannot write the desktop's autostart entry
+        self.autostart_row.set_visible(not IN_FLATPAK)
         self.fetch_hours = Adw.SpinRow.new_with_range(1, 24, 1)
         self.fetch_hours.set_title(tr("Fetch every (hours)"))
         self.fetch_hours.set_subtitle(
@@ -1206,6 +1245,10 @@ class SettingsDialog(Adw.PreferencesWindow):
 
     def _on_close(self, *args):
         self._on_apply()  # keep what was typed but not validated
+        tag = self.app_window.cfg["squadron_tag"]
+        if tag.lower() != self.initial_tag.lower():
+            self.initial_tag = tag
+            self.app_window.on_tag_changed()
         return False
 
     def _on_apply(self, *args):
@@ -1244,6 +1287,8 @@ class MainWindow(Adw.ApplicationWindow):
         set_language(self.cfg["language"])  # before any widget text is built
         self.data = None
         self.schedule = None
+        self._failures = 0          # failed fetches in a row
+        self._last_failure = None
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
 
@@ -1256,6 +1301,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.toast_overlay = Adw.ToastOverlay()
         self.banner = Adw.Banner(button_label=tr("Open settings"))
+        self.banner.set_use_markup(False)
         self.banner.connect("button-clicked", lambda *_: self.open_settings())
 
         self.view_stack = Adw.ViewStack()
@@ -1717,11 +1763,22 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_tick(self):
         tag = self.cfg["squadron_tag"]
         hours = float(self.cfg.get("fetch_hours", 6))
-        if tag and due_for_fetch(self.data, hours, dt.datetime.now(dt.timezone.utc)):
+        now = dt.datetime.now(dt.timezone.utc)
+        data = self.data if self.data and self._is_current(self.data["tag"]) else None
+        if (tag and due_for_fetch(data, hours, now)
+                and retry_allowed(self._failures, self._last_failure, hours, now)):
             threading.Thread(target=self._fetch_worker, args=(tag, True),
                              daemon=True).start()
             self.on_refresh_schedule()  # keeps the current week up to date
         return GLib.SOURCE_CONTINUE
+
+    def _is_current(self, tag: str) -> bool:
+        return tag.lower() == self.cfg["squadron_tag"].lower()
+
+    def on_tag_changed(self):
+        self._failures = 0
+        if self.cfg["squadron_tag"]:
+            self.on_refresh()
 
     def on_refresh(self, *args):
         tag = self.cfg["squadron_tag"]
@@ -1748,7 +1805,7 @@ class MainWindow(Adw.ApplicationWindow):
                 store_squadron(data)
             GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
-            GLib.idle_add(self._on_error, str(exc))
+            GLib.idle_add(self._on_error, str(exc), tag)
 
     def _weekly_worker(self, data: dict, history: list):
         try:
@@ -1765,6 +1822,9 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._on_schedule_error, str(exc))
 
     def _on_data(self, data: dict, fresh: bool = True, background: bool = False):
+        if not self._is_current(data["tag"]):  # the tag changed while fetching
+            return GLib.SOURCE_REMOVE
+        self._failures = 0
         self.banner.set_revealed(False)
         self.data = data
         note = ""
@@ -1796,7 +1856,11 @@ class MainWindow(Adw.ApplicationWindow):
                                minutes=int(age.total_seconds() // 60)))
         return GLib.SOURCE_REMOVE
 
-    def _on_error(self, message: str):
+    def _on_error(self, message: str, tag: str):
+        if not self._is_current(tag):
+            return GLib.SOURCE_REMOVE
+        self._failures += 1
+        self._last_failure = dt.datetime.now(dt.timezone.utc)
         self.banner.set_title(message[:150])
         self.banner.set_revealed(True)
         return GLib.SOURCE_REMOVE
@@ -1815,8 +1879,9 @@ class MainWindow(Adw.ApplicationWindow):
             nxt = child.get_next_sibling()
             self.sre_weeks_list.remove(child)
             child = nxt
-        err = Adw.ActionRow(title=tr("Could not load the season schedule"))
-        err.set_subtitle(message[:120])
+        err = Adw.ActionRow(use_markup=False,
+                            title=tr("Could not load the season schedule"),
+                            subtitle=message[:120])
         self.sre_weeks_list.append(err)
         return GLib.SOURCE_REMOVE
 
@@ -1927,7 +1992,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
         since = inactive_since(self.history)
-        today = self.history[-1][0] if self.history else None
         long_count = sum(1 for m in rows if m["name"] in long_names)
         parts = [tr("{count} shown", count=len(rows))]
         if self.only_inactive:
@@ -1946,14 +2010,15 @@ class MainWindow(Adw.ApplicationWindow):
         self.members_list.append(header)
 
         for m in rows:
-            self.members_list.append(
-                self.build_member_row(m, low, sre_active, since.get(m["name"]), today)
-            )
+            start = since.get(m["name"])
+            self.members_list.append(self.build_member_row(
+                m, low, sre_active, start,
+                recorded_days(self.history, start) if start else 0))
 
 
     def build_member_row(
         self, m: dict, low: int, sre_active: bool = False,
-        zero_since: dt.date | None = None, today: dt.date | None = None,
+        zero_since: dt.date | None = None, zero_days: int = 0,
     ) -> Adw.ActionRow:
         rating = m["personal_rating"]
         row = Adw.ActionRow(title=m["name"])
@@ -1972,11 +2037,11 @@ class MainWindow(Adw.ApplicationWindow):
         alert = ""
         if activity == 0:
             alert = "\n" + tr("⚠ No activity")
-            if zero_since and today and zero_since < today:
+            if zero_since and zero_days > 1:
                 alert += " · " + tr(
                     "recorded since {date} ({days} days)",
                     date=fmt_day_month_abbr(zero_since),
-                    days=(today - zero_since).days + 1,
+                    days=zero_days,
                 )
         row.set_subtitle(" · ".join(bits) + alert)
 
@@ -2051,7 +2116,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.overview_date.set_text(
             tr("Updated {date}", date=self._fmt_datetime(d["fetched_at"])))
         self.set_title(d["name"] or APP_NAME)
-        ev = evolution(members, self.history, dt.date.fromisoformat(d["fetched_at"][:10]))
+        ev = (evolution(members, self.history,
+                        dt.date.fromisoformat(d["fetched_at"][:10]))
+              if is_complete(d) else None)
         self.overview_change.set_visible(ev is not None)
         if ev:
             self.overview_change.set_text(format_evolution(ev))

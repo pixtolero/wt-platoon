@@ -5,6 +5,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Fixed
+- An incomplete member list no longer reports the missing members as departures (Discord and overview); the weekly summary waits for a complete list.
+- Background mode: after a failed fetch, retries are spaced out (10, 20, 40 minutes, up to the chosen interval) instead of happening every 10 minutes.
+- Inactivity counts recorded days, not calendar days between the first and last record.
+- Changing the squadron tag in Preferences now loads the new squadron.
+- `make install-systemd`: the service now runs the installed program; as root, it shows how each user enables the timer.
+- Debian and RPM packages require GTK 4.12 and libadwaita 1.5.
+- Start at login is hidden in the Flatpak (it had no effect) and uses the package wrapper under Nix.
+- The season schedule is found even if the forum topic has replies.
+- Network error messages are shown as plain text.
+
 ## [1.2.2] - 2026-12-12
 
 ### Added

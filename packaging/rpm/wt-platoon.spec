@@ -10,8 +10,8 @@ BuildArch:      noarch
 
 Requires:       python3-gobject
 Requires:       python3-cairo
-Requires:       gtk4
-Requires:       libadwaita
+Requires:       gtk4 >= 4.12
+Requires:       libadwaita >= 1.5
 Requires:       python3-requests
 Requires:       python3-beautifulsoup4
 
