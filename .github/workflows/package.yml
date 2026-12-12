@@ -72,7 +72,7 @@ jobs:
       - name: Build pacman package
         shell: bash
         run: |
-          pacman -Syu --noconfirm tar gzip
+          pacman -Syu --noconfirm gtk4 libadwaita python-gobject python-cairo python-requests python-beautifulsoup4
           VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' wt-platoon.py | head -n1)"
           tar --exclude .git --transform "s,^\.,wt-platoon-$VERSION/," -czf "/tmp/wt-platoon-$VERSION.tar.gz" .
           mkdir pkgbuild
