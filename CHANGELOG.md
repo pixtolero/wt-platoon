@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-12
+
+### Added
+- Flatpak package (`wt-platoon.flatpak`), built from `packaging/flatpak/io.github.pixtolero.WTPlatoon.yml` and attached to releases.
+
 ## [1.2.1] - 2026-12-12
 
 ### Fixed
@@ -56,7 +61,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/pixtolero/wt-platoon/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/pixtolero/wt-platoon/compare/v1.0.0...v1.1.0
