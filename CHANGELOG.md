@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-13
+
 ### Fixed
 - Members with the site's `clan/regular` role (shown as Private) were not read, which could leave only the first members in the list.
 
@@ -82,7 +84,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/pixtolero/wt-platoon/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/pixtolero/wt-platoon/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/pixtolero/wt-platoon/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...v1.2.1
