@@ -61,14 +61,6 @@ departures). `wt-platoon --snapshot` records today's data without opening a wind
 then `systemctl --user enable --now wt-platoon-snapshot.timer`). If the weekly Discord summary is enabled in Preferences,
 the same run sends it (at most once every 7 days).
 
-"Send every few hours" (Preferences → Discord) works while the app is running. With the
-app closed it relies on the timer, which runs once a day: for a shorter interval, run
-`systemctl --user edit wt-platoon-snapshot.timer` and add:
-
-    [Timer]
-    OnCalendar=
-    OnCalendar=hourly
-
 ## Languages
 
 English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. `translations.py` and `tray.py` must sit next to `wt-platoon.py`.
@@ -85,8 +77,7 @@ Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 
 If you set a Discord webhook, general stats with activity alerts are posted only
-when you choose "Send stats to Discord", or automatically if you turn on "Weekly
-summary" or "Send every few hours" in Preferences. Member names are not sent unless you turn on
+when you choose "Send stats to Discord". Member names are not sent unless you turn on
 "Include member names" in Preferences. The URL is stored in the config file.
 
 Data comes from web pages that can change without notice.
