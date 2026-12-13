@@ -50,7 +50,15 @@ jobs:
           VERSION="$(python scripts/release.py version)"
           PRE=""
           case "$VERSION" in *-*) PRE="--prerelease";; esac
-          gh release create "$TAG" dist/* \
-            --title "wt-platoon $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            --verify-tag $PRE
+          # the release already exists when the tag was created from the website
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" \
+              --title "wt-platoon $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" $PRE
+          else
+            gh release create "$TAG" dist/* \
+              --title "wt-platoon $VERSION" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              --verify-tag $PRE
+          fi
