@@ -915,3 +915,58 @@ CATALOG["ru"].update({
     "A systemd user timer can run “wt-platoon --snapshot” once a day without any window: it records the data of the day and sends the Discord summaries that are turned on above (daily or weekly). To enable it, open a terminal in the source folder and follow the steps below.":
         "Пользовательский таймер systemd может раз в день запускать «wt-platoon --snapshot» без окна: он записывает данные за день и отправляет включённые выше сводки Discord (ежедневную или еженедельную). Чтобы включить его, откройте терминал в папке с исходным кодом и выполните шаги ниже.",
 })
+
+CATALOG["fr"].update({
+    "Check for updates at startup":
+        "Vérifier les mises à jour au démarrage",
+    "Asks GitHub whether a newer release exists. Nothing is installed automatically.":
+        "Demande à GitHub s'il existe une version plus récente. Rien n'est installé automatiquement.",
+    "Download":
+        "Télécharger",
+    "Version {version} is available.":
+        "La version {version} est disponible.",
+})
+
+CATALOG["es"].update({
+    "Check for updates at startup":
+        "Buscar actualizaciones al iniciar",
+    "Asks GitHub whether a newer release exists. Nothing is installed automatically.":
+        "Pregunta a GitHub si hay una versión más reciente. No se instala nada automáticamente.",
+    "Download":
+        "Descargar",
+    "Version {version} is available.":
+        "La versión {version} está disponible.",
+})
+
+CATALOG["it"].update({
+    "Check for updates at startup":
+        "Controlla gli aggiornamenti all'avvio",
+    "Asks GitHub whether a newer release exists. Nothing is installed automatically.":
+        "Chiede a GitHub se esiste una versione più recente. Non viene installato nulla automaticamente.",
+    "Download":
+        "Scarica",
+    "Version {version} is available.":
+        "È disponibile la versione {version}.",
+})
+
+CATALOG["de"].update({
+    "Check for updates at startup":
+        "Beim Start nach Updates suchen",
+    "Asks GitHub whether a newer release exists. Nothing is installed automatically.":
+        "Fragt bei GitHub nach, ob es eine neuere Version gibt. Es wird nichts automatisch installiert.",
+    "Download":
+        "Herunterladen",
+    "Version {version} is available.":
+        "Version {version} ist verfügbar.",
+})
+
+CATALOG["ru"].update({
+    "Check for updates at startup":
+        "Проверять обновления при запуске",
+    "Asks GitHub whether a newer release exists. Nothing is installed automatically.":
+        "Спрашивает у GitHub, есть ли более новая версия. Ничего не устанавливается автоматически.",
+    "Download":
+        "Скачать",
+    "Version {version} is available.":
+        "Доступна версия {version}.",
+})

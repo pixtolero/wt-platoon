@@ -60,6 +60,8 @@ AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".conf
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
 BACKGROUND_TICK = 600  # seconds between checks of the age of the data
 IN_FLATPAK = Path("/.flatpak-info").exists()
+REPO_URL = "https://github.com/pixtolero/wt-platoon"
+LATEST_RELEASE_URL = "https://api.github.com/repos/pixtolero/wt-platoon/releases/latest"
 UA = {
     "User-Agent": f"wt-platoon/{__version__} (+https://github.com/pixtolero/wt-platoon)",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
@@ -263,6 +265,34 @@ def retry_allowed(failures: int, last_failure: dt.datetime | None, hours: float,
 
 
 # --------------------------------------------------------------------------- #
+# Update check                                                                #
+# --------------------------------------------------------------------------- #
+
+def newer_version(tag: str, current: str = __version__) -> str | None:
+    """The version of a release tag ("v1.3.0") when it is newer than ``current``,
+    else None."""
+    latest = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag or "")
+    ours = re.match(r"(\d+)\.(\d+)\.(\d+)(-)?", current)
+    if not (latest and ours):
+        return None
+    # a release is newer than its own pre-releases (1.3.0 > 1.3.0-rc.1)
+    new = (*map(int, latest.groups()), 1)
+    old = (*map(int, ours.groups()[:3]), 0 if ours.group(4) else 1)
+    return ".".join(latest.groups()) if new > old else None
+
+
+def check_for_update() -> str | None:
+    """Ask GitHub for the latest release. None when up to date or when it cannot
+    be known (offline, rate limit): the check must never get in the way."""
+    try:
+        resp = requests.get(LATEST_RELEASE_URL, headers=UA, timeout=15)
+        resp.raise_for_status()
+        return newer_version(str(resp.json()["tag_name"]))
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return None
+
+
+# --------------------------------------------------------------------------- #
 # Config                                                                      #
 # --------------------------------------------------------------------------- #
 
@@ -273,6 +303,7 @@ def load_config() -> dict:
         "discord_daily": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
+        "check_updates": True,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -1255,6 +1286,13 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.language_row.set_selected(
             self.language_codes.index(chosen) if chosen in self.language_codes else 0)
         language_group.add(self.language_row)
+        self.updates_row = Adw.SwitchRow(
+            title=tr("Check for updates at startup"),
+            subtitle=tr("Asks GitHub whether a newer release exists. Nothing is "
+                        "installed automatically."),
+        )
+        self.updates_row.set_active(bool(app_window.cfg.get("check_updates", True)))
+        language_group.add(self.updates_row)
 
         background_group = Adw.PreferencesGroup(title=tr("Background"))
         self.background_row = Adw.SwitchRow(
@@ -1299,6 +1337,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.background_row.connect("notify::active", self._on_background_toggled)
         self.autostart_row.connect("notify::active", self._on_apply)
         self.fetch_hours.connect("changed", self._on_apply)
+        self.updates_row.connect("notify::active", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_background_toggled(self, *args):
@@ -1328,6 +1367,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         cfg["discord_daily"] = self.discord_daily.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
+        cfg["check_updates"] = self.updates_row.get_active()
         cfg["background"] = self.background_row.get_active()
         cfg["autostart"] = self.autostart_row.get_active()
         cfg["fetch_hours"] = int(self.fetch_hours.get_value())
@@ -1369,6 +1409,11 @@ class MainWindow(Adw.ApplicationWindow):
         self.banner = Adw.Banner(button_label=tr("Open settings"))
         self.banner.set_use_markup(False)
         self.banner.connect("button-clicked", lambda *_: self.open_settings())
+
+        # its own banner: the other one is hidden after each fetch
+        self.update_banner = Adw.Banner(button_label=tr("Download"))
+        self.update_banner.connect("button-clicked", self._on_download_clicked)
+        self.update_url = REPO_URL + "/releases"
 
         self.view_stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(
@@ -1652,6 +1697,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.update_banner)
         content.append(self.banner)
         content.append(self.view_stack)
         toolbar.set_content(content)
@@ -1668,6 +1714,8 @@ class MainWindow(Adw.ApplicationWindow):
         #  - season schedule fetched unconditionally
         #  - tag configured -> auto-fetch the squadron list, else welcome dialog
         GLib.idle_add(self.on_refresh_schedule)
+        if self.cfg.get("check_updates", True):
+            threading.Thread(target=self._update_worker, daemon=True).start()
         if self.cfg["squadron_tag"]:
             GLib.idle_add(self.on_refresh)
         else:
@@ -1883,6 +1931,20 @@ class MainWindow(Adw.ApplicationWindow):
                     GLib.idle_add(self.show_toast, message)
             except ValueError as exc:
                 GLib.idle_add(self.show_toast, str(exc))
+
+    def _update_worker(self):
+        version = check_for_update()
+        if version:
+            GLib.idle_add(self._on_update, version)
+
+    def _on_update(self, version: str):
+        self.update_url = f"{REPO_URL}/releases/tag/v{version}"
+        self.update_banner.set_title(tr("Version {version} is available.", version=version))
+        self.update_banner.set_revealed(True)
+        return GLib.SOURCE_REMOVE
+
+    def _on_download_clicked(self, *_args):
+        Gtk.UriLauncher.new(self.update_url).launch(self, None, None)
 
     def _fetch_schedule_worker(self):
         try:

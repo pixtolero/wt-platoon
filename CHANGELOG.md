@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ### Added
 - Preferences: what the systemd user timer does and how to enable or disable it.
+- Check for a newer release at startup, with a link to download it (can be turned off in Preferences).
 - Discord: optional daily summary (off by default), sent from the app or `wt-platoon --snapshot`.
 
 ### Fixed

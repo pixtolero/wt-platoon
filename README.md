@@ -68,7 +68,9 @@ English, French, Spanish, Italian, German and Russian. The language follows your
 
 ## Data and privacy
 
-The app reads public pages on warthunder.com, forum.warthunder.com. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
+The app reads public pages on warthunder.com, forum.warthunder.com. At startup it also
+asks api.github.com for the latest release, to tell you about updates (you can turn this
+off in Preferences; nothing is installed automatically). Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
 The app identifies itself honestly (`wt-platoon/<version>`, with the project URL) and
 keeps requests to a minimum: data fetched less than 5 minutes ago is reused instead of

@@ -307,6 +307,26 @@ class LogicTests(unittest.TestCase):
             cfg, {**noon(5), "members_count": 99}, [], path, lambda *a: sent.append(a)))
         self.assertEqual(len(sent), 2)
 
+    def test_newer_version(self):
+        newer = self.app.newer_version
+        self.assertEqual(newer("v1.10.0", "1.9.9"), "1.10.0")
+        self.assertEqual(newer("v1.3.0", "1.3.0-rc.1"), "1.3.0")
+        for tag, current in (("v1.2.2", "1.2.2"), ("v1.2.1", "1.2.2"),
+                             ("nightly", "1.2.2"), ("", "1.2.2")):
+            self.assertIsNone(newer(tag, current))
+
+    def test_update_check_is_silent_when_it_fails(self):
+        response = MagicMock()
+        response.json.return_value = {"tag_name": "v999.0.0"}
+        with patch.object(self.app.requests, "get", return_value=response):
+            self.assertEqual(self.app.check_for_update(), "999.0.0")
+        response.json.return_value = {"message": "rate limit"}
+        with patch.object(self.app.requests, "get", return_value=response):
+            self.assertIsNone(self.app.check_for_update())
+        offline = self.app.requests.ConnectionError()
+        with patch.object(self.app.requests, "get", side_effect=offline):
+            self.assertIsNone(self.app.check_for_update())
+
     def test_csv_helpers(self):
         self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")
         self.assertEqual(self.app.csv_safe("Bob"), "Bob")
