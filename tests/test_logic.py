@@ -287,6 +287,26 @@ class LogicTests(unittest.TestCase):
                 patch.object(self.app.shutil, "which", return_value=None):
             self.assertEqual(self.app.launch_command(), ["/nix/x/bin/wt-platoon"])
 
+    def test_daily_summary_is_opt_in_and_sent_once_a_day(self):
+        cfg = {"discord_webhook": "x", "discord_daily": True}
+        data = self._discord_data()
+        path = Path(tempfile.mkdtemp()) / "daily.json"
+        noon = lambda day: {**data, "fetched_at": f"2026-12-{day:02d}T12:00:00+00:00"}  # noqa: E731
+        sent = []
+
+        def send(day, **extra):
+            return self.app.send_daily_if_due(
+                {**cfg, **extra}, noon(day), [], path, lambda *a: sent.append(a))
+
+        self.assertFalse(send(3, discord_daily=False))
+        self.assertFalse(send(3, discord_webhook=""))
+        self.assertTrue(send(3))
+        self.assertFalse(send(3))
+        self.assertTrue(send(4))
+        self.assertFalse(self.app.send_daily_if_due(
+            cfg, {**noon(5), "members_count": 99}, [], path, lambda *a: sent.append(a)))
+        self.assertEqual(len(sent), 2)
+
     def test_csv_helpers(self):
         self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")
         self.assertEqual(self.app.csv_safe("Bob"), "Bob")

@@ -270,6 +270,7 @@ def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "", "discord_names": False, "discord_weekly": False,
+        "discord_daily": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
     }
@@ -1016,9 +1017,37 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     return True
 
 
+DAILY_STATE = HISTORY_DB.parent / "discord_daily.json"
+
+
+def send_daily_if_due(cfg: dict, data: dict, history: list,
+                      path: Path = DAILY_STATE, sender=None) -> bool:
+    """Send the summary when it is enabled and none was sent today. Returns True
+    if sent; raises ValueError (without the webhook URL) when Discord cannot be
+    reached."""
+    webhook = cfg.get("discord_webhook", "")
+    if not (cfg.get("discord_daily") and webhook and is_complete(data)):
+        return False  # incomplete: try again with the next fetch
+    # the day on this computer: the timer runs just after local midnight, which
+    # can still be the day before in UTC
+    today = dt.datetime.fromisoformat(data["fetched_at"]).astimezone().date().isoformat()
+    try:
+        if json.loads(path.read_text(encoding="utf-8"))["last"] == today:
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    (sender or send_discord)(webhook, data, history, bool(cfg.get("discord_names")))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"last": today}), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
 def run_snapshot() -> int:
     """Headless run (``--snapshot``): record today's data and, when enabled,
-    send the weekly Discord summary. Meant for a daily timer."""
+    send the Discord summaries that are due. Meant for a daily timer."""
     cfg = load_config()
     set_language(cfg["language"])
     tag = cfg["squadron_tag"]
@@ -1032,12 +1061,14 @@ def run_snapshot() -> int:
             store_squadron(data)
         saved = save_snapshot(data)
         history = load_history(tag)
+        daily = send_daily_if_due(cfg, data, history)
         sent = send_weekly_if_due(cfg, data, history)
     except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
         print(f"wt-platoon: {exc}", file=sys.stderr)
         return 1
     print(f"wt-platoon: {tag}: {len(data['members'])} members"
           f"{'' if saved else ' (incomplete list, not recorded)'}"
+          f"{', daily summary sent' if daily else ''}"
           f"{', weekly summary sent' if sent else ''}.")
     return 0
 
@@ -1156,8 +1187,8 @@ class SettingsDialog(Adw.PreferencesWindow):
             title=tr("Discord (optional)"),
             description=tr(
                 "Webhook URL of the channel that receives the squadron stats. "
-                "Keep it private. Nothing is sent until you choose "
-                "“Send stats to Discord” in the menu."
+                "Keep it private. Nothing is sent unless you choose "
+                "“Send stats to Discord” in the menu or turn on a summary below."
             ),
         )
         self.discord_row = Adw.PasswordEntryRow(title=tr("Webhook URL"))
@@ -1171,6 +1202,14 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.discord_names.set_active(bool(app_window.cfg.get("discord_names")))
         discord_group.add(self.discord_names)
+        self.discord_daily = Adw.SwitchRow(
+            title=tr("Daily summary"),
+            subtitle=tr("Sent automatically once a day when the squadron is fetched, also "
+                        "in the background with “wt-platoon --snapshot”. Needs a webhook "
+                        "URL."),
+        )
+        self.discord_daily.set_active(bool(app_window.cfg.get("discord_daily")))
+        discord_group.add(self.discord_daily)
         self.discord_weekly = Adw.SwitchRow(
             title=tr("Weekly summary"),
             subtitle=tr("Sent automatically at most once every 7 days when the squadron "
@@ -1184,9 +1223,9 @@ class SettingsDialog(Adw.PreferencesWindow):
             title=tr("Without the app open (systemd)"),
             description=tr(
                 "A systemd user timer can run “wt-platoon --snapshot” once a day without "
-                "any window: it records the data of the day and, when “Weekly summary” is "
-                "on, sends that summary to Discord (at most once every 7 days). To enable "
-                "it, open a terminal in the source folder and follow the steps below."),
+                "any window: it records the data of the day and sends the Discord "
+                "summaries that are turned on above (daily or weekly). To enable it, "
+                "open a terminal in the source folder and follow the steps below."),
         )
         for title, command in (
             (tr("Install and enable it for your account"), "./install.sh --timer"),
@@ -1255,6 +1294,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.inactive_days.connect("changed", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
+        self.discord_daily.connect("notify::active", self._on_apply)
         self.discord_weekly.connect("notify::active", self._on_apply)
         self.background_row.connect("notify::active", self._on_background_toggled)
         self.autostart_row.connect("notify::active", self._on_apply)
@@ -1285,6 +1325,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         self.app_window.cfg["discord_names"] = self.discord_names.get_active()
         self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
+        cfg["discord_daily"] = self.discord_daily.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
         cfg["background"] = self.background_row.get_active()
@@ -1832,12 +1873,16 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc), tag)
 
-    def _weekly_worker(self, data: dict, history: list):
-        try:
-            if send_weekly_if_due(self.cfg, data, history):
-                GLib.idle_add(self.show_toast, tr("Weekly summary sent to Discord."))
-        except ValueError as exc:
-            GLib.idle_add(self.show_toast, str(exc))
+    def _summary_worker(self, data: dict, history: list):
+        for send, message in (
+            (send_daily_if_due, tr("Daily summary sent to Discord.")),
+            (send_weekly_if_due, tr("Weekly summary sent to Discord.")),
+        ):
+            try:
+                if send(self.cfg, data, history):
+                    GLib.idle_add(self.show_toast, message)
+            except ValueError as exc:
+                GLib.idle_add(self.show_toast, str(exc))
 
     def _fetch_schedule_worker(self):
         try:
@@ -1860,8 +1905,8 @@ class MainWindow(Adw.ApplicationWindow):
             print(f"Could not save history: {exc}")
             note = " " + tr("Could not save history.")
         self._reload_history()  # includes today's snapshot
-        if fresh and self.cfg.get("discord_weekly"):
-            threading.Thread(target=self._weekly_worker,
+        if fresh and (self.cfg.get("discord_daily") or self.cfg.get("discord_weekly")):
+            threading.Thread(target=self._summary_worker,
                              args=(data, list(self.history)), daemon=True).start()
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())

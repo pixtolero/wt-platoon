@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ### Added
 - Preferences: what the systemd user timer does and how to enable or disable it.
+- Discord: optional daily summary (off by default), sent from the app or `wt-platoon --snapshot`.
 
 ### Fixed
 - An incomplete member list no longer reports the missing members as departures (Discord and overview); the weekly summary waits for a complete list.

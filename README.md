@@ -59,7 +59,8 @@ departures). `wt-platoon --snapshot` records today's data without opening a wind
 `--timer` option installs and enables a timer that runs it daily (after
 `sudo make install-systemd`, each user enables it with `systemctl --user daemon-reload`
 then `systemctl --user enable --now wt-platoon-snapshot.timer`). If the weekly Discord summary is enabled in Preferences,
-the same run sends it (at most once every 7 days).
+the same run sends it (at most once every 7 days). "Daily summary" works the same way, once
+a day.
 
 ## Languages
 
@@ -77,7 +78,8 @@ Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 
 If you set a Discord webhook, general stats with activity alerts are posted only
-when you choose "Send stats to Discord". Member names are not sent unless you turn on
+when you choose "Send stats to Discord", or automatically if you turn on "Daily summary"
+or "Weekly summary" in Preferences. Member names are not sent unless you turn on
 "Include member names" in Preferences. The URL is stored in the config file.
 
 Data comes from web pages that can change without notice.
