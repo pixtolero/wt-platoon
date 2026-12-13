@@ -12,7 +12,7 @@
 # Run:  python wt-platoon.py
 
 # Single source of truth for the version (read by scripts/release.py and install.sh).
-__version__ = "1.3.0"
+__version__ = "1.3.1"
 
 import sys
 
@@ -79,6 +79,8 @@ SEASON_FEED_SEARCH = (
 
 DATE_RE = re.compile(r"\d{2}\.\d{2}\.\d{4}")
 RANKS = ["Commander", "Deputy", "Officer", "Sergeant", "Private"]
+# raw role keys of the site that are not the English name of the rank
+RANK_KEYS = {"regular": "Private"}
 
 
 def rank_label(rank: str) -> str:
@@ -615,7 +617,8 @@ def _to_int(text: str):
 def _normalize_rank(text: str) -> str:
     """The site sometimes shows a raw translation key: "clan/sergeant"."""
     if text.startswith("clan/"):
-        return text[len("clan/"):].capitalize()
+        key = text[len("clan/"):]
+        return RANK_KEYS.get(key, key.capitalize())
     return text
 
 
@@ -674,13 +677,15 @@ def _parse_text(soup: BeautifulSoup) -> list[dict]:
             nums.insert(0, int(rec.pop()))
         if not nums:
             return
-        idx_pos = None
-        for i, tok in enumerate(rec):
-            if tok.isdigit() and int(tok) == expected_idx:
-                idx_pos = i
-                break
-        if idx_pos is None:
+        # the row number; a little further on if rows could not be read, so that
+        # one bad row does not hide all the following ones
+        numbers = [(i, int(tok)) for i, tok in enumerate(rec) if tok.isdigit()]
+        found = (next((x for x in numbers if x[1] == expected_idx), None)
+                 or next((x for x in numbers
+                          if expected_idx < x[1] <= expected_idx + 20), None))
+        if found is None:
             return
+        idx_pos, idx = found
         name = " ".join(rec[idx_pos + 1:]).strip()
         if not name:
             return
@@ -691,7 +696,7 @@ def _parse_text(soup: BeautifulSoup) -> list[dict]:
             "activity": nums[1] if len(nums) >= 2 else None,
             "joined": date,
         })
-        expected_idx += 1
+        expected_idx = idx + 1
 
     for line in lines:
         buf.append(line)

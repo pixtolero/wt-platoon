@@ -72,6 +72,20 @@ class LogicTests(unittest.TestCase):
             self.assertEqual(got[1]["rank"], "Sergeant")
             self.assertEqual((got[0]["personal_rating"], got[0]["activity"]), (0, 3960))
 
+    def test_regular_members_and_unreadable_rows(self):
+        rows = [["1", "Boss", "0", "10", "Commander", "02.10.2022"],
+                ["2", "Reg", "0", "20", "clan/regular", "06.11.2022"],
+                ["3", "Odd", "0", "30", "clan/unknown", "06.11.2022"],
+                ["4", "Last", "0", "40", "clan/sergeant", "31.12.2022"]]
+        table = "<table>" + "".join(
+            "<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows
+        ) + "</table>"
+        flat = "".join(f"<div>{c}</div>" for r in rows for c in r)
+        for html, parser in ((table, self.app._parse_table), (flat, self.app._parse_text)):
+            got = parser(self.parse(html))
+            self.assertEqual([(m["name"], m["rank"]) for m in got],
+                             [("Boss", "Commander"), ("Reg", "Private"), ("Last", "Sergeant")])
+
     def test_description_between_count_and_creation_date(self):
         html = ("<div>Number of players: 3</div><p>We play SQB.<br>Mic required.</p>"
                 "<div>Date of creation: 01.01.2020</div>")
