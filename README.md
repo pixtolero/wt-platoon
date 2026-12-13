@@ -56,8 +56,11 @@ that are too old.
 
 The history needs one record per day to be reliable (inactivity streaks, arrivals and
 departures). `wt-platoon --snapshot` records today's data without opening a window; the
-`--timer` option runs it daily. If the weekly Discord summary is enabled in Preferences,
-the same run sends it (at most once every 7 days).
+`--timer` option installs and enables a timer that runs it daily (after
+`sudo make install-systemd`, each user enables it with `systemctl --user daemon-reload`
+then `systemctl --user enable --now wt-platoon-snapshot.timer`). If the weekly Discord summary is enabled in Preferences,
+the same run sends it (at most once every 7 days). "Daily summary" works the same way, once
+a day.
 
 ## Languages
 
@@ -65,7 +68,9 @@ English, French, Spanish, Italian, German and Russian. The language follows your
 
 ## Data and privacy
 
-The app reads public pages on warthunder.com, forum.warthunder.com. Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
+The app reads public pages on warthunder.com, forum.warthunder.com. At startup it also
+asks api.github.com for the latest release, to tell you about updates (you can turn this
+off in Preferences; nothing is installed automatically). Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
 The app identifies itself honestly (`wt-platoon/<version>`, with the project URL) and
 keeps requests to a minimum: data fetched less than 5 minutes ago is reused instead of
@@ -75,7 +80,8 @@ Each successful refresh is recorded in `~/.local/share/wt-platoon/history.db`
 (SQLite, one snapshot per day).
 
 If you set a Discord webhook, general stats with activity alerts are posted only
-when you choose "Send stats to Discord". Member names are not sent unless you turn on
+when you choose "Send stats to Discord", or automatically if you turn on "Daily summary"
+or "Weekly summary" in Preferences. Member names are not sent unless you turn on
 "Include member names" in Preferences. The URL is stored in the config file.
 
 Data comes from web pages that can change without notice.

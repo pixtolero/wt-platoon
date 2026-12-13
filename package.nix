@@ -48,6 +48,7 @@ python3.pkgs.buildPythonApplication rec {
     rm $out/bin/wt-platoon
     makeWrapper ${pythonEnv}/bin/python $out/bin/wt-platoon \
       --add-flags "$out/share/wt-platoon/wt-platoon.py" \
+      --set WT_PLATOON_LAUNCHER "$out/bin/wt-platoon" \
       --prefix GI_TYPELIB_PATH : "$GI_TYPELIB_PATH" \
       --suffix XDG_DATA_DIRS : "$out/share"
     runHook postInstall

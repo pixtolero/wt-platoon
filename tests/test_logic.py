@@ -4,13 +4,14 @@ GTK is replaced by a stub: only the pure functions are exercised, the
 interface itself is not."""
 import datetime as dt
 import importlib.util
+import os
 import sqlite3
 import sys
 import tempfile
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -235,6 +236,96 @@ class LogicTests(unittest.TestCase):
         self.assertEqual((a["since"], a["last_active"], a["last_points"]),
                          (d(2), d(1), 50))
         self.assertEqual(self.app.inactivity_report(members, [], 1), [])
+
+    def test_inactivity_counts_recorded_days_only(self):
+        history = [(dt.date(2026, 12, 1), {"A": stats(0)}),
+                   (dt.date(2026, 12, 10), {"A": stats(0)})]
+        report = self.app.inactivity_report([member("A", 0)], history, 2)
+        self.assertEqual(report[0]["days"], 2)
+        self.assertEqual(self.app.inactivity_report([member("A", 0)], history, 3), [])
+
+    def test_incomplete_list_reports_no_departure_and_waits(self):
+        data = {**self._discord_data(), "members_count": 5}
+        history = [(dt.date(2026, 12, 2), {"Gone": stats(10)})]
+        payload = self.app.build_discord_payload(data, history, names=True)
+        self.assertNotIn("Gone", str(payload))
+        fields = [f["name"] for f in payload["embeds"][0]["fields"]]
+        self.assertNotIn("Departures", fields)
+        sent = []
+        cfg = {"discord_webhook": "x", "discord_weekly": True}
+        path = Path(tempfile.mkdtemp()) / "weekly.json"
+        self.assertFalse(self.app.send_weekly_if_due(
+            cfg, data, history, path, lambda *a, **k: sent.append(a)))
+        self.assertEqual(sent, [])
+        self.assertFalse(path.exists())
+
+    def test_failed_fetches_are_spaced_out(self):
+        now = dt.datetime(2026, 12, 9, 12, 0, tzinfo=dt.timezone.utc)
+        ok = lambda n, minutes: self.app.retry_allowed(  # noqa: E731
+            n, now - dt.timedelta(minutes=minutes), 6, now)
+        self.assertTrue(self.app.retry_allowed(0, None, 6, now))
+        self.assertTrue(ok(1, 10))
+        self.assertFalse(ok(3, 30))
+        self.assertTrue(ok(3, 40))
+        self.assertFalse(ok(100, 300))  # capped at the fetch interval
+        self.assertTrue(ok(100, 360))
+
+    def test_schedule_is_read_from_the_opening_post(self):
+        title = "Season Schedule (01.11 - 31.12.2026)"
+        post = lambda text: (f"<item><title>{title}</title>"  # noqa: E731
+                             f"<description>{text}</description></item>")
+        feed = ("<rss><channel>" + post("Thanks!")
+                + post("1 week max BR 14.7 (01.11 — 08.11)") + "</channel></rss>")
+        response = MagicMock(content=feed.encode("utf-8"))
+        with patch.object(self.app, "_resolve_season_feed_url", return_value="u"), \
+                patch.object(self.app.requests, "get", return_value=response):
+            schedule = self.app.fetch_season_schedule()
+        self.assertEqual([w["br"] for w in schedule["weeks"]], [14.7])
+
+    def test_launch_command_uses_the_package_wrapper(self):
+        with patch.dict(os.environ, {"WT_PLATOON_LAUNCHER": "/nix/x/bin/wt-platoon"}), \
+                patch.object(self.app.shutil, "which", return_value=None):
+            self.assertEqual(self.app.launch_command(), ["/nix/x/bin/wt-platoon"])
+
+    def test_daily_summary_is_opt_in_and_sent_once_a_day(self):
+        cfg = {"discord_webhook": "x", "discord_daily": True}
+        data = self._discord_data()
+        path = Path(tempfile.mkdtemp()) / "daily.json"
+        noon = lambda day: {**data, "fetched_at": f"2026-12-{day:02d}T12:00:00+00:00"}  # noqa: E731
+        sent = []
+
+        def send(day, **extra):
+            return self.app.send_daily_if_due(
+                {**cfg, **extra}, noon(day), [], path, lambda *a: sent.append(a))
+
+        self.assertFalse(send(3, discord_daily=False))
+        self.assertFalse(send(3, discord_webhook=""))
+        self.assertTrue(send(3))
+        self.assertFalse(send(3))
+        self.assertTrue(send(4))
+        self.assertFalse(self.app.send_daily_if_due(
+            cfg, {**noon(5), "members_count": 99}, [], path, lambda *a: sent.append(a)))
+        self.assertEqual(len(sent), 2)
+
+    def test_newer_version(self):
+        newer = self.app.newer_version
+        self.assertEqual(newer("v1.10.0", "1.9.9"), "1.10.0")
+        self.assertEqual(newer("v1.3.0", "1.3.0-rc.1"), "1.3.0")
+        for tag, current in (("v1.2.2", "1.2.2"), ("v1.2.1", "1.2.2"),
+                             ("nightly", "1.2.2"), ("", "1.2.2")):
+            self.assertIsNone(newer(tag, current))
+
+    def test_update_check_is_silent_when_it_fails(self):
+        response = MagicMock()
+        response.json.return_value = {"tag_name": "v999.0.0"}
+        with patch.object(self.app.requests, "get", return_value=response):
+            self.assertEqual(self.app.check_for_update(), "999.0.0")
+        response.json.return_value = {"message": "rate limit"}
+        with patch.object(self.app.requests, "get", return_value=response):
+            self.assertIsNone(self.app.check_for_update())
+        offline = self.app.requests.ConnectionError()
+        with patch.object(self.app.requests, "get", side_effect=offline):
+            self.assertIsNone(self.app.check_for_update())
 
     def test_csv_helpers(self):
         self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")

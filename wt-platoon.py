@@ -25,6 +25,7 @@ import datetime as dt
 import json
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import xml.etree.ElementTree as ET
@@ -58,6 +59,9 @@ AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".conf
                   / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
 BACKGROUND_TICK = 600  # seconds between checks of the age of the data
+IN_FLATPAK = Path("/.flatpak-info").exists()
+REPO_URL = "https://github.com/pixtolero/wt-platoon"
+LATEST_RELEASE_URL = "https://api.github.com/repos/pixtolero/wt-platoon/releases/latest"
 UA = {
     "User-Agent": f"wt-platoon/{__version__} (+https://github.com/pixtolero/wt-platoon)",
     "Accept": "text/html,application/xhtml+xml,application/rss+xml,application/json",
@@ -185,8 +189,16 @@ def rounded_rect_path(cr, x, y, w, h, r):
 # --------------------------------------------------------------------------- #
 
 def launch_command(script: Path | None = None, data_home: Path | None = None) -> list[str]:
-    """Command that starts this app: the installed launcher when the app was
-    installed with install.sh, otherwise the interpreter and this script."""
+    """Command that starts this app: the package's wrapper when it names one, the
+    installed launcher when the app was installed with install.sh, otherwise the
+    interpreter and this script."""
+    wrapper = os.environ.get("WT_PLATOON_LAUNCHER")  # set by package.nix
+    if wrapper:
+        # a profile link to the same wrapper survives upgrades, the store path not
+        on_path = shutil.which("wt-platoon")
+        if on_path and os.path.realpath(on_path) == os.path.realpath(wrapper):
+            return [on_path]
+        return [wrapper]
     script = (script or Path(__file__)).resolve()
     data_home = data_home or DATA_HOME
     installed = data_home / "wt-platoon" / "wt-platoon.py"
@@ -241,6 +253,45 @@ def due_for_fetch(data: dict | None, hours: float, now: dt.datetime) -> bool:
     return age.total_seconds() >= hours * 3600
 
 
+def retry_allowed(failures: int, last_failure: dt.datetime | None, hours: float,
+                  now: dt.datetime) -> bool:
+    """After failed fetches, wait longer each time (10, 20, 40 minutes...), up
+    to the chosen fetch interval."""
+    if not failures or last_failure is None:
+        return True
+    delay = min(BACKGROUND_TICK * 2 ** min(failures - 1, 16), hours * 3600)
+    # a minute of slack, so that a timer tick is not missed by a few seconds
+    return (now - last_failure).total_seconds() >= delay - 60
+
+
+# --------------------------------------------------------------------------- #
+# Update check                                                                #
+# --------------------------------------------------------------------------- #
+
+def newer_version(tag: str, current: str = __version__) -> str | None:
+    """The version of a release tag ("v1.3.0") when it is newer than ``current``,
+    else None."""
+    latest = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", tag or "")
+    ours = re.match(r"(\d+)\.(\d+)\.(\d+)(-)?", current)
+    if not (latest and ours):
+        return None
+    # a release is newer than its own pre-releases (1.3.0 > 1.3.0-rc.1)
+    new = (*map(int, latest.groups()), 1)
+    old = (*map(int, ours.groups()[:3]), 0 if ours.group(4) else 1)
+    return ".".join(latest.groups()) if new > old else None
+
+
+def check_for_update() -> str | None:
+    """Ask GitHub for the latest release. None when up to date or when it cannot
+    be known (offline, rate limit): the check must never get in the way."""
+    try:
+        resp = requests.get(LATEST_RELEASE_URL, headers=UA, timeout=15)
+        resp.raise_for_status()
+        return newer_version(str(resp.json()["tag_name"]))
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return None
+
+
 # --------------------------------------------------------------------------- #
 # Config                                                                      #
 # --------------------------------------------------------------------------- #
@@ -249,8 +300,10 @@ def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "", "discord_names": False, "discord_weekly": False,
+        "discord_daily": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
+        "check_updates": True,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -299,9 +352,9 @@ def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
     Returns False without writing if members are missing from the list, as a
     partial page would later look like departures.
     """
-    members = data["members"]
-    if len(members) < data["members_count"]:
+    if not is_complete(data):
         return False
+    members = data["members"]
     tag, day = data["tag"].lower(), data["fetched_at"][:10]
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db:
@@ -387,6 +440,11 @@ def inactive_since(history: list[tuple]) -> dict:
     return since
 
 
+def is_complete(data: dict) -> bool:
+    """False when members announced by the page are missing from the list."""
+    return len(data["members"]) >= data["members_count"]
+
+
 def evolution(members: list, history: list, today: dt.date, days: int | None = None):
     """Change between the current members and an earlier record: the last one
     before ``today``, or (``days``) the latest one at least that many days old,
@@ -435,13 +493,17 @@ def sre_ranking(members: list[dict]) -> list[tuple[int, dict]]:
     return ranking
 
 
+def recorded_days(history: list, start: dt.date) -> int:
+    """Number of recorded days from ``start`` on."""
+    return sum(1 for day, _ in history if day >= start)
+
+
 def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
     """Members at zero activity for ``limit`` or more recorded days in a row,
     longest first. ``last_active`` is the last recorded day with some activity
     (None if none was recorded since the history started)."""
     if not history:
         return []
-    today = history[-1][0]
     since = inactive_since(history)
     last_seen: dict = {}
     for day, snapshot in history:
@@ -453,7 +515,7 @@ def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
         start = since.get(m["name"])
         if m["activity"] != 0 or start is None:
             continue
-        days = (today - start).days + 1
+        days = recorded_days(history, start)
         if days < limit:
             continue
         seen = last_seen.get(m["name"])
@@ -761,9 +823,13 @@ def fetch_season_schedule() -> dict:
     resp = requests.get(url, headers=UA, timeout=20)
     resp.raise_for_status()
     root = ET.fromstring(resp.content)
-    item = root.find("channel/item")
-    if item is None:
+    items = root.findall("channel/item")
+    if not items:
         raise ValueError(tr("RSS feed has no item"))
+    # a topic feed lists the newest post first: replies must not hide the
+    # opening post, which holds the schedule
+    item = next((i for i in reversed(items)
+                 if WEEK_RE.search(i.findtext("description") or "")), items[0])
     title = (item.findtext("title") or "").strip()
     description = (item.findtext("description") or "").strip()
 
@@ -874,7 +940,9 @@ def build_discord_payload(data: dict, history: list | None = None,
     ]
     # change since the last record before today (weekly: about a week ago)
     today = dt.date.fromisoformat(stamp[:10])
-    ev = evolution(members, history or [], today, 7 if weekly else None)
+    # (an incomplete list would report the missing members as departures)
+    ev = (evolution(members, history or [], today, 7 if weekly else None)
+          if is_complete(data) else None)
     joined, left = (ev["joined"], ev["left"]) if ev else ([], [])
     # Discord puts three inline fields per row
     if ev and ev["avg_change"] is not None:
@@ -965,8 +1033,8 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     """Send the weekly summary when it is enabled and due. Returns True if sent;
     raises ValueError (without the webhook URL) when Discord cannot be reached."""
     webhook = cfg.get("discord_webhook", "")
-    if not (cfg.get("discord_weekly") and webhook):
-        return False
+    if not (cfg.get("discord_weekly") and webhook and is_complete(data)):
+        return False  # incomplete: try again with the next fetch
     today = dt.date.fromisoformat(data["fetched_at"][:10])
     if not weekly_due(today, path):
         return False
@@ -980,9 +1048,37 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     return True
 
 
+DAILY_STATE = HISTORY_DB.parent / "discord_daily.json"
+
+
+def send_daily_if_due(cfg: dict, data: dict, history: list,
+                      path: Path = DAILY_STATE, sender=None) -> bool:
+    """Send the summary when it is enabled and none was sent today. Returns True
+    if sent; raises ValueError (without the webhook URL) when Discord cannot be
+    reached."""
+    webhook = cfg.get("discord_webhook", "")
+    if not (cfg.get("discord_daily") and webhook and is_complete(data)):
+        return False  # incomplete: try again with the next fetch
+    # the day on this computer: the timer runs just after local midnight, which
+    # can still be the day before in UTC
+    today = dt.datetime.fromisoformat(data["fetched_at"]).astimezone().date().isoformat()
+    try:
+        if json.loads(path.read_text(encoding="utf-8"))["last"] == today:
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    (sender or send_discord)(webhook, data, history, bool(cfg.get("discord_names")))
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"last": today}), encoding="utf-8")
+    except OSError:
+        pass
+    return True
+
+
 def run_snapshot() -> int:
     """Headless run (``--snapshot``): record today's data and, when enabled,
-    send the weekly Discord summary. Meant for a daily timer."""
+    send the Discord summaries that are due. Meant for a daily timer."""
     cfg = load_config()
     set_language(cfg["language"])
     tag = cfg["squadron_tag"]
@@ -996,12 +1092,14 @@ def run_snapshot() -> int:
             store_squadron(data)
         saved = save_snapshot(data)
         history = load_history(tag)
+        daily = send_daily_if_due(cfg, data, history)
         sent = send_weekly_if_due(cfg, data, history)
     except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
         print(f"wt-platoon: {exc}", file=sys.stderr)
         return 1
     print(f"wt-platoon: {tag}: {len(data['members'])} members"
           f"{'' if saved else ' (incomplete list, not recorded)'}"
+          f"{', daily summary sent' if daily else ''}"
           f"{', weekly summary sent' if sent else ''}.")
     return 0
 
@@ -1090,6 +1188,7 @@ class SettingsDialog(Adw.PreferencesWindow):
     def __init__(self, app_window: "MainWindow"):
         super().__init__(transient_for=app_window, modal=True)
         self.app_window = app_window
+        self.initial_tag = app_window.cfg["squadron_tag"]
 
         page = Adw.PreferencesPage(title=tr("General"))
         group = Adw.PreferencesGroup(
@@ -1119,8 +1218,8 @@ class SettingsDialog(Adw.PreferencesWindow):
             title=tr("Discord (optional)"),
             description=tr(
                 "Webhook URL of the channel that receives the squadron stats. "
-                "Keep it private. Nothing is sent until you choose "
-                "“Send stats to Discord” in the menu."
+                "Keep it private. Nothing is sent unless you choose "
+                "“Send stats to Discord” in the menu or turn on a summary below."
             ),
         )
         self.discord_row = Adw.PasswordEntryRow(title=tr("Webhook URL"))
@@ -1134,6 +1233,14 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.discord_names.set_active(bool(app_window.cfg.get("discord_names")))
         discord_group.add(self.discord_names)
+        self.discord_daily = Adw.SwitchRow(
+            title=tr("Daily summary"),
+            subtitle=tr("Sent automatically once a day when the squadron is fetched, also "
+                        "in the background with “wt-platoon --snapshot”. Needs a webhook "
+                        "URL."),
+        )
+        self.discord_daily.set_active(bool(app_window.cfg.get("discord_daily")))
+        discord_group.add(self.discord_daily)
         self.discord_weekly = Adw.SwitchRow(
             title=tr("Weekly summary"),
             subtitle=tr("Sent automatically at most once every 7 days when the squadron "
@@ -1142,6 +1249,30 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.discord_weekly.set_active(bool(app_window.cfg.get("discord_weekly")))
         discord_group.add(self.discord_weekly)
+
+        systemd_group = Adw.PreferencesGroup(
+            title=tr("Without the app open (systemd)"),
+            description=tr(
+                "A systemd user timer can run “wt-platoon --snapshot” once a day without "
+                "any window: it records the data of the day and sends the Discord "
+                "summaries that are turned on above (daily or weekly). To enable it, "
+                "open a terminal in the source folder and follow the steps below."),
+        )
+        for title, command in (
+            (tr("Install and enable it for your account"), "./install.sh --timer"),
+            (tr("Or install it for all users"), "sudo make install-systemd"),
+            (tr("Then enable it (only after installing for all users)"),
+             "systemctl --user daemon-reload\n"
+             "systemctl --user enable --now wt-platoon-snapshot.timer"),
+            (tr("Check that it is active"),
+             "systemctl --user list-timers wt-platoon-snapshot.timer"),
+            (tr("Disable it"),
+             "systemctl --user disable --now wt-platoon-snapshot.timer"),
+        ):
+            row = Adw.ActionRow(use_markup=False, title=title, subtitle=command)
+            row.set_subtitle_selectable(True)
+            systemd_group.add(row)
+        systemd_group.set_visible(not IN_FLATPAK)  # no user units from a sandbox
 
         language_group = Adw.PreferencesGroup()
         self.language_codes = ["auto", *LANGUAGES]
@@ -1155,6 +1286,13 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.language_row.set_selected(
             self.language_codes.index(chosen) if chosen in self.language_codes else 0)
         language_group.add(self.language_row)
+        self.updates_row = Adw.SwitchRow(
+            title=tr("Check for updates at startup"),
+            subtitle=tr("Asks GitHub whether a newer release exists. Nothing is "
+                        "installed automatically."),
+        )
+        self.updates_row.set_active(bool(app_window.cfg.get("check_updates", True)))
+        language_group.add(self.updates_row)
 
         background_group = Adw.PreferencesGroup(title=tr("Background"))
         self.background_row = Adw.SwitchRow(
@@ -1170,6 +1308,8 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.autostart_row.set_active(bool(app_window.cfg.get("autostart")))
         self.autostart_row.set_sensitive(self.background_row.get_active())
+        # a Flatpak cannot write the desktop's autostart entry
+        self.autostart_row.set_visible(not IN_FLATPAK)
         self.fetch_hours = Adw.SpinRow.new_with_range(1, 24, 1)
         self.fetch_hours.set_title(tr("Fetch every (hours)"))
         self.fetch_hours.set_subtitle(
@@ -1184,6 +1324,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         page.add(background_group)
         page.add(language_group)
         page.add(discord_group)
+        page.add(systemd_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
@@ -1191,10 +1332,12 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.inactive_days.connect("changed", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
+        self.discord_daily.connect("notify::active", self._on_apply)
         self.discord_weekly.connect("notify::active", self._on_apply)
         self.background_row.connect("notify::active", self._on_background_toggled)
         self.autostart_row.connect("notify::active", self._on_apply)
         self.fetch_hours.connect("changed", self._on_apply)
+        self.updates_row.connect("notify::active", self._on_apply)
         self.connect("close-request", self._on_close)
 
     def _on_background_toggled(self, *args):
@@ -1206,6 +1349,10 @@ class SettingsDialog(Adw.PreferencesWindow):
 
     def _on_close(self, *args):
         self._on_apply()  # keep what was typed but not validated
+        tag = self.app_window.cfg["squadron_tag"]
+        if tag.lower() != self.initial_tag.lower():
+            self.initial_tag = tag
+            self.app_window.on_tag_changed()
         return False
 
     def _on_apply(self, *args):
@@ -1217,8 +1364,10 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         self.app_window.cfg["discord_names"] = self.discord_names.get_active()
         self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
+        cfg["discord_daily"] = self.discord_daily.get_active()
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
+        cfg["check_updates"] = self.updates_row.get_active()
         cfg["background"] = self.background_row.get_active()
         cfg["autostart"] = self.autostart_row.get_active()
         cfg["fetch_hours"] = int(self.fetch_hours.get_value())
@@ -1244,6 +1393,8 @@ class MainWindow(Adw.ApplicationWindow):
         set_language(self.cfg["language"])  # before any widget text is built
         self.data = None
         self.schedule = None
+        self._failures = 0          # failed fetches in a row
+        self._last_failure = None
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
 
@@ -1256,7 +1407,13 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.toast_overlay = Adw.ToastOverlay()
         self.banner = Adw.Banner(button_label=tr("Open settings"))
+        self.banner.set_use_markup(False)
         self.banner.connect("button-clicked", lambda *_: self.open_settings())
+
+        # its own banner: the other one is hidden after each fetch
+        self.update_banner = Adw.Banner(button_label=tr("Download"))
+        self.update_banner.connect("button-clicked", self._on_download_clicked)
+        self.update_url = REPO_URL + "/releases"
 
         self.view_stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(
@@ -1540,6 +1697,7 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        content.append(self.update_banner)
         content.append(self.banner)
         content.append(self.view_stack)
         toolbar.set_content(content)
@@ -1556,6 +1714,8 @@ class MainWindow(Adw.ApplicationWindow):
         #  - season schedule fetched unconditionally
         #  - tag configured -> auto-fetch the squadron list, else welcome dialog
         GLib.idle_add(self.on_refresh_schedule)
+        if self.cfg.get("check_updates", True):
+            threading.Thread(target=self._update_worker, daemon=True).start()
         if self.cfg["squadron_tag"]:
             GLib.idle_add(self.on_refresh)
         else:
@@ -1717,11 +1877,22 @@ class MainWindow(Adw.ApplicationWindow):
     def _on_tick(self):
         tag = self.cfg["squadron_tag"]
         hours = float(self.cfg.get("fetch_hours", 6))
-        if tag and due_for_fetch(self.data, hours, dt.datetime.now(dt.timezone.utc)):
+        now = dt.datetime.now(dt.timezone.utc)
+        data = self.data if self.data and self._is_current(self.data["tag"]) else None
+        if (tag and due_for_fetch(data, hours, now)
+                and retry_allowed(self._failures, self._last_failure, hours, now)):
             threading.Thread(target=self._fetch_worker, args=(tag, True),
                              daemon=True).start()
             self.on_refresh_schedule()  # keeps the current week up to date
         return GLib.SOURCE_CONTINUE
+
+    def _is_current(self, tag: str) -> bool:
+        return tag.lower() == self.cfg["squadron_tag"].lower()
+
+    def on_tag_changed(self):
+        self._failures = 0
+        if self.cfg["squadron_tag"]:
+            self.on_refresh()
 
     def on_refresh(self, *args):
         tag = self.cfg["squadron_tag"]
@@ -1748,14 +1919,32 @@ class MainWindow(Adw.ApplicationWindow):
                 store_squadron(data)
             GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
-            GLib.idle_add(self._on_error, str(exc))
+            GLib.idle_add(self._on_error, str(exc), tag)
 
-    def _weekly_worker(self, data: dict, history: list):
-        try:
-            if send_weekly_if_due(self.cfg, data, history):
-                GLib.idle_add(self.show_toast, tr("Weekly summary sent to Discord."))
-        except ValueError as exc:
-            GLib.idle_add(self.show_toast, str(exc))
+    def _summary_worker(self, data: dict, history: list):
+        for send, message in (
+            (send_daily_if_due, tr("Daily summary sent to Discord.")),
+            (send_weekly_if_due, tr("Weekly summary sent to Discord.")),
+        ):
+            try:
+                if send(self.cfg, data, history):
+                    GLib.idle_add(self.show_toast, message)
+            except ValueError as exc:
+                GLib.idle_add(self.show_toast, str(exc))
+
+    def _update_worker(self):
+        version = check_for_update()
+        if version:
+            GLib.idle_add(self._on_update, version)
+
+    def _on_update(self, version: str):
+        self.update_url = f"{REPO_URL}/releases/tag/v{version}"
+        self.update_banner.set_title(tr("Version {version} is available.", version=version))
+        self.update_banner.set_revealed(True)
+        return GLib.SOURCE_REMOVE
+
+    def _on_download_clicked(self, *_args):
+        Gtk.UriLauncher.new(self.update_url).launch(self, None, None)
 
     def _fetch_schedule_worker(self):
         try:
@@ -1765,6 +1954,9 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._on_schedule_error, str(exc))
 
     def _on_data(self, data: dict, fresh: bool = True, background: bool = False):
+        if not self._is_current(data["tag"]):  # the tag changed while fetching
+            return GLib.SOURCE_REMOVE
+        self._failures = 0
         self.banner.set_revealed(False)
         self.data = data
         note = ""
@@ -1775,8 +1967,8 @@ class MainWindow(Adw.ApplicationWindow):
             print(f"Could not save history: {exc}")
             note = " " + tr("Could not save history.")
         self._reload_history()  # includes today's snapshot
-        if fresh and self.cfg.get("discord_weekly"):
-            threading.Thread(target=self._weekly_worker,
+        if fresh and (self.cfg.get("discord_daily") or self.cfg.get("discord_weekly")):
+            threading.Thread(target=self._summary_worker,
                              args=(data, list(self.history)), daemon=True).start()
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
@@ -1796,7 +1988,11 @@ class MainWindow(Adw.ApplicationWindow):
                                minutes=int(age.total_seconds() // 60)))
         return GLib.SOURCE_REMOVE
 
-    def _on_error(self, message: str):
+    def _on_error(self, message: str, tag: str):
+        if not self._is_current(tag):
+            return GLib.SOURCE_REMOVE
+        self._failures += 1
+        self._last_failure = dt.datetime.now(dt.timezone.utc)
         self.banner.set_title(message[:150])
         self.banner.set_revealed(True)
         return GLib.SOURCE_REMOVE
@@ -1815,8 +2011,9 @@ class MainWindow(Adw.ApplicationWindow):
             nxt = child.get_next_sibling()
             self.sre_weeks_list.remove(child)
             child = nxt
-        err = Adw.ActionRow(title=tr("Could not load the season schedule"))
-        err.set_subtitle(message[:120])
+        err = Adw.ActionRow(use_markup=False,
+                            title=tr("Could not load the season schedule"),
+                            subtitle=message[:120])
         self.sre_weeks_list.append(err)
         return GLib.SOURCE_REMOVE
 
@@ -1927,7 +2124,6 @@ class MainWindow(Adw.ApplicationWindow):
 
         inactive_count = sum(1 for m in rows if m["activity"] == 0)
         since = inactive_since(self.history)
-        today = self.history[-1][0] if self.history else None
         long_count = sum(1 for m in rows if m["name"] in long_names)
         parts = [tr("{count} shown", count=len(rows))]
         if self.only_inactive:
@@ -1946,14 +2142,15 @@ class MainWindow(Adw.ApplicationWindow):
         self.members_list.append(header)
 
         for m in rows:
-            self.members_list.append(
-                self.build_member_row(m, low, sre_active, since.get(m["name"]), today)
-            )
+            start = since.get(m["name"])
+            self.members_list.append(self.build_member_row(
+                m, low, sre_active, start,
+                recorded_days(self.history, start) if start else 0))
 
 
     def build_member_row(
         self, m: dict, low: int, sre_active: bool = False,
-        zero_since: dt.date | None = None, today: dt.date | None = None,
+        zero_since: dt.date | None = None, zero_days: int = 0,
     ) -> Adw.ActionRow:
         rating = m["personal_rating"]
         row = Adw.ActionRow(title=m["name"])
@@ -1972,11 +2169,11 @@ class MainWindow(Adw.ApplicationWindow):
         alert = ""
         if activity == 0:
             alert = "\n" + tr("⚠ No activity")
-            if zero_since and today and zero_since < today:
+            if zero_since and zero_days > 1:
                 alert += " · " + tr(
                     "recorded since {date} ({days} days)",
                     date=fmt_day_month_abbr(zero_since),
-                    days=(today - zero_since).days + 1,
+                    days=zero_days,
                 )
         row.set_subtitle(" · ".join(bits) + alert)
 
@@ -2051,7 +2248,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.overview_date.set_text(
             tr("Updated {date}", date=self._fmt_datetime(d["fetched_at"])))
         self.set_title(d["name"] or APP_NAME)
-        ev = evolution(members, self.history, dt.date.fromisoformat(d["fetched_at"][:10]))
+        ev = (evolution(members, self.history,
+                        dt.date.fromisoformat(d["fetched_at"][:10]))
+              if is_complete(d) else None)
         self.overview_change.set_visible(ev is not None)
         if ev:
             self.overview_change.set_text(format_evolution(ev))
