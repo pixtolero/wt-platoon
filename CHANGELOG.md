@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- Discord: optional sending of the stats every N hours (1 to 168, off by default), while the app is running or from `wt-platoon --snapshot`.
+- Preferences: explanations and commands for the systemd user timer.
+
 ### Fixed
 - An incomplete member list no longer reports the missing members as departures (Discord and overview); the weekly summary waits for a complete list.
 - Background mode: after a failed fetch, retries are spaced out (10, 20, 40 minutes, up to the chosen interval) instead of happening every 10 minutes.

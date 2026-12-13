@@ -105,8 +105,6 @@ CATALOG["fr"] = {
     "Inactivity alert (days)": "Alerte d'inactivité (jours)",
     "Members at zero activity for this many recorded days are counted in the list header.": "Les membres à zéro activité depuis ce nombre de jours enregistrés sont comptés dans l'en-tête de la liste.",
     "Discord (optional)": "Discord (facultatif)",
-    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent until you choose “Send stats to Discord” in the menu.":
-        "URL du webhook du salon qui reçoit les statistiques de l'escadron. Gardez-la privée. Rien n'est envoyé tant que vous ne choisissez pas « Envoyer les stats sur Discord » dans le menu.",
     "Webhook URL": "URL du webhook",
     "Language": "Langue",
     "Automatic": "Automatique",
@@ -218,8 +216,6 @@ CATALOG["es"] = {
     "Inactivity alert (days)": "Alerta de inactividad (días)",
     "Members at zero activity for this many recorded days are counted in the list header.": "Los miembros con actividad cero durante este número de días registrados se cuentan en el encabezado de la lista.",
     "Discord (optional)": "Discord (opcional)",
-    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent until you choose “Send stats to Discord” in the menu.":
-        "URL del webhook del canal que recibe las estadísticas del escuadrón. Mantenla en privado. No se envía nada hasta que eliges «Enviar estadísticas a Discord» en el menú.",
     "Webhook URL": "URL del webhook",
     "Language": "Idioma",
     "Automatic": "Automático",
@@ -331,8 +327,6 @@ CATALOG["it"] = {
     "Inactivity alert (days)": "Avviso di inattività (giorni)",
     "Members at zero activity for this many recorded days are counted in the list header.": "I membri con attività zero per questo numero di giorni registrati sono contati nell'intestazione dell'elenco.",
     "Discord (optional)": "Discord (facoltativo)",
-    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent until you choose “Send stats to Discord” in the menu.":
-        "URL del webhook del canale che riceve le statistiche dello squadrone. Tienilo riservato. Non viene inviato nulla finché non scegli «Invia statistiche a Discord» nel menu.",
     "Webhook URL": "URL del webhook",
     "Language": "Lingua",
     "Automatic": "Automatica",
@@ -444,8 +438,6 @@ CATALOG["de"] = {
     "Inactivity alert (days)": "Inaktivitätswarnung (Tage)",
     "Members at zero activity for this many recorded days are counted in the list header.": "Mitglieder, die so viele aufgezeichnete Tage ohne Aktivität sind, werden in der Kopfzeile der Liste gezählt.",
     "Discord (optional)": "Discord (optional)",
-    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent until you choose “Send stats to Discord” in the menu.":
-        "Webhook-URL des Kanals, der die Staffelstatistik erhält. Halte sie geheim. Es wird nichts gesendet, bis du im Menü „Statistik an Discord senden“ wählst.",
     "Webhook URL": "Webhook-URL",
     "Language": "Sprache",
     "Automatic": "Automatisch",
@@ -557,8 +549,6 @@ CATALOG["ru"] = {
     "Inactivity alert (days)": "Оповещение о неактивности (дни)",
     "Members at zero activity for this many recorded days are counted in the list header.": "Участники с нулевой активностью в течение такого числа записанных дней учитываются в заголовке списка.",
     "Discord (optional)": "Discord (необязательно)",
-    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent until you choose “Send stats to Discord” in the menu.":
-        "URL вебхука канала, который получает статистику эскадрильи. Храните его в тайне. Ничего не отправляется, пока вы не выберете «Отправить статистику в Discord» в меню.",
     "Webhook URL": "URL вебхука",
     "Language": "Язык",
     "Automatic": "Автоматически",
@@ -785,3 +775,163 @@ CATALOG["es"].update({"Background": "Segundo plano", "Run in background": "Ejecu
 CATALOG["it"].update({"Background": "Sfondo", "Run in background": "Esegui in background", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "Chiudendo la finestra WT-Platoon resta attivo con un'icona nell'area di notifica e lo squadrone viene aggiornato regolarmente. In GNOME serve l'estensione AppIndicator per vedere l'icona.", "Start at login": "Avvia all'accesso", "Starts hidden, in the tray, when you log in.": "Si avvia nascosto, nell'area di notifica, quando accedi.", "Fetch every (hours)": "Aggiorna ogni (ore)", "How often the squadron page is requested while the app runs in the background.": "Ogni quanto viene richiesta la pagina dello squadrone mentre l'app è in background.", "Show WT-Platoon": "Mostra WT-Platoon", "Refresh now": "Aggiorna ora", "Quit": "Esci", "Could not change the start at login setting: {error}": "Impossibile cambiare l'avvio all'accesso: {error}"})
 CATALOG["de"].update({"Background": "Hintergrund", "Run in background": "Im Hintergrund ausführen", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "Beim Schließen des Fensters läuft WT-Platoon mit einem Symbol im Infobereich weiter und ruft die Staffel regelmäßig ab. Unter GNOME wird die AppIndicator-Erweiterung benötigt, um das Symbol zu sehen.", "Start at login": "Beim Anmelden starten", "Starts hidden, in the tray, when you log in.": "Startet beim Anmelden versteckt im Infobereich.", "Fetch every (hours)": "Abrufen alle (Stunden)", "How often the squadron page is requested while the app runs in the background.": "Wie oft die Staffelseite abgefragt wird, solange die App im Hintergrund läuft.", "Show WT-Platoon": "WT-Platoon anzeigen", "Refresh now": "Jetzt aktualisieren", "Quit": "Beenden", "Could not change the start at login setting: {error}": "Autostart konnte nicht geändert werden: {error}"})
 CATALOG["ru"].update({"Background": "Фон", "Run in background": "Работать в фоне", "Closing the window keeps WT-Platoon running with a system tray icon, and the squadron is fetched regularly. On GNOME, the AppIndicator extension is needed to see the icon.": "При закрытии окна WT-Platoon продолжает работать со значком в области уведомлений и регулярно загружает данные полка. В GNOME для значка нужно расширение AppIndicator.", "Start at login": "Запускать при входе", "Starts hidden, in the tray, when you log in.": "Запускается скрытым, в области уведомлений, при входе в систему.", "Fetch every (hours)": "Загружать каждые (часы)", "How often the squadron page is requested while the app runs in the background.": "Как часто запрашивается страница полка, пока приложение работает в фоне.", "Show WT-Platoon": "Показать WT-Platoon", "Refresh now": "Обновить сейчас", "Quit": "Выйти", "Could not change the start at login setting: {error}": "Не удалось изменить автозапуск: {error}"})
+
+CATALOG["fr"].update({
+    "Send every few hours":
+        "Envoi toutes les X heures",
+    "Sends the stats while the app is running, or from the systemd timer. The squadron is fetched as often as needed. Needs a webhook URL.":
+        "Envoie les stats tant que l'application tourne, ou via le timer systemd. L'escadron est récupéré aussi souvent que nécessaire. Nécessite une URL de webhook.",
+    "Send every (hours)":
+        "Envoyer toutes les (heures)",
+    "Without the app open (systemd)":
+        "Sans ouvrir l'application (systemd)",
+    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent unless you choose “Send stats to Discord” in the menu or turn on an automatic sending below.":
+        "URL du webhook du salon qui reçoit les statistiques de l'escadron. Gardez-la privée. Rien n'est envoyé sauf si vous choisissez « Envoyer les stats sur Discord » dans le menu ou activez un envoi automatique ci-dessous.",
+})
+
+CATALOG["es"].update({
+    "Send every few hours":
+        "Envío cada pocas horas",
+    "Sends the stats while the app is running, or from the systemd timer. The squadron is fetched as often as needed. Needs a webhook URL.":
+        "Envía las estadísticas mientras la aplicación está en marcha, o desde el temporizador de systemd. El escuadrón se obtiene tantas veces como haga falta. Requiere una URL de webhook.",
+    "Send every (hours)":
+        "Enviar cada (horas)",
+    "Without the app open (systemd)":
+        "Sin abrir la aplicación (systemd)",
+    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent unless you choose “Send stats to Discord” in the menu or turn on an automatic sending below.":
+        "URL del webhook del canal que recibe las estadísticas del escuadrón. Mantenla en privado. No se envía nada salvo que elijas «Enviar estadísticas a Discord» en el menú o actives un envío automático aquí abajo.",
+})
+
+CATALOG["it"].update({
+    "Send every few hours":
+        "Invio ogni tot ore",
+    "Sends the stats while the app is running, or from the systemd timer. The squadron is fetched as often as needed. Needs a webhook URL.":
+        "Invia le statistiche mentre l'app è in esecuzione, o tramite il timer di systemd. Lo squadrone viene aggiornato tutte le volte che serve. Richiede un URL webhook.",
+    "Send every (hours)":
+        "Invia ogni (ore)",
+    "Without the app open (systemd)":
+        "Senza aprire l'app (systemd)",
+    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent unless you choose “Send stats to Discord” in the menu or turn on an automatic sending below.":
+        "URL del webhook del canale che riceve le statistiche dello squadrone. Tienilo riservato. Non viene inviato nulla a meno che tu scelga «Invia statistiche a Discord» nel menu o attivi un invio automatico qui sotto.",
+})
+
+CATALOG["de"].update({
+    "Send every few hours":
+        "Alle paar Stunden senden",
+    "Sends the stats while the app is running, or from the systemd timer. The squadron is fetched as often as needed. Needs a webhook URL.":
+        "Sendet die Statistik, solange die App läuft, oder über den systemd-Timer. Die Staffel wird so oft wie nötig abgerufen. Benötigt eine Webhook-URL.",
+    "Send every (hours)":
+        "Senden alle (Stunden)",
+    "Without the app open (systemd)":
+        "Ohne geöffnete App (systemd)",
+    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent unless you choose “Send stats to Discord” in the menu or turn on an automatic sending below.":
+        "Webhook-URL des Kanals, der die Staffelstatistik erhält. Halte sie geheim. Es wird nichts gesendet, außer du wählst im Menü „Statistik an Discord senden“ oder aktivierst unten ein automatisches Senden.",
+})
+
+CATALOG["ru"].update({
+    "Send every few hours":
+        "Отправка каждые несколько часов",
+    "Sends the stats while the app is running, or from the systemd timer. The squadron is fetched as often as needed. Needs a webhook URL.":
+        "Отправляет статистику, пока приложение работает, или по таймеру systemd. Данные полка загружаются так часто, как нужно. Нужен URL вебхука.",
+    "Send every (hours)":
+        "Отправлять каждые (часы)",
+    "Without the app open (systemd)":
+        "Без открытого приложения (systemd)",
+    "Webhook URL of the channel that receives the squadron stats. Keep it private. Nothing is sent unless you choose “Send stats to Discord” in the menu or turn on an automatic sending below.":
+        "URL вебхука канала, который получает статистику эскадрильи. Храните его в тайне. Ничего не отправляется, пока вы не выберете «Отправить статистику в Discord» в меню или не включите автоматическую отправку ниже.",
+})
+
+CATALOG["fr"].update({
+    "A systemd user timer can run “wt-platoon --snapshot” without any window: it records the data of the day and sends the Discord messages that are due, once a day by default. To enable it, open a terminal in the source folder and follow the steps below.":
+        "Un timer systemd utilisateur peut lancer « wt-platoon --snapshot » sans aucune fenêtre : il enregistre les données du jour et envoie les messages Discord arrivés à échéance, une fois par jour par défaut. Pour l'activer, ouvrez un terminal dans le dossier des sources et suivez les étapes ci-dessous.",
+    "Install and enable it for your account":
+        "Installer et activer pour votre compte",
+    "Or install it for all users":
+        "Ou installer pour tous les utilisateurs",
+    "Then enable it (only after installing for all users)":
+        "Puis l'activer (seulement après une installation pour tous)",
+    "Check that it is active":
+        "Vérifier qu'il est actif",
+    "To run it every hour, edit the timer":
+        "Pour une exécution toutes les heures, modifier le timer",
+    "and add these lines":
+        "et ajouter ces lignes",
+    "Disable it":
+        "Le désactiver",
+})
+
+CATALOG["es"].update({
+    "A systemd user timer can run “wt-platoon --snapshot” without any window: it records the data of the day and sends the Discord messages that are due, once a day by default. To enable it, open a terminal in the source folder and follow the steps below.":
+        "Un temporizador de usuario de systemd puede ejecutar «wt-platoon --snapshot» sin ninguna ventana: registra los datos del día y envía los mensajes de Discord pendientes, una vez al día de forma predeterminada. Para activarlo, abre un terminal en la carpeta del código fuente y sigue los pasos de abajo.",
+    "Install and enable it for your account":
+        "Instalarlo y activarlo para tu cuenta",
+    "Or install it for all users":
+        "O instalarlo para todos los usuarios",
+    "Then enable it (only after installing for all users)":
+        "Después activarlo (solo tras instalarlo para todos)",
+    "Check that it is active":
+        "Comprobar que está activo",
+    "To run it every hour, edit the timer":
+        "Para ejecutarlo cada hora, edita el temporizador",
+    "and add these lines":
+        "y añade estas líneas",
+    "Disable it":
+        "Desactivarlo",
+})
+
+CATALOG["it"].update({
+    "A systemd user timer can run “wt-platoon --snapshot” without any window: it records the data of the day and sends the Discord messages that are due, once a day by default. To enable it, open a terminal in the source folder and follow the steps below.":
+        "Un timer utente di systemd può eseguire «wt-platoon --snapshot» senza alcuna finestra: registra i dati del giorno e invia i messaggi Discord in scadenza, una volta al giorno per impostazione predefinita. Per attivarlo, apri un terminale nella cartella dei sorgenti e segui i passaggi qui sotto.",
+    "Install and enable it for your account":
+        "Installa e attiva per il tuo account",
+    "Or install it for all users":
+        "Oppure installa per tutti gli utenti",
+    "Then enable it (only after installing for all users)":
+        "Poi attivalo (solo dopo l'installazione per tutti)",
+    "Check that it is active":
+        "Verifica che sia attivo",
+    "To run it every hour, edit the timer":
+        "Per eseguirlo ogni ora, modifica il timer",
+    "and add these lines":
+        "e aggiungi queste righe",
+    "Disable it":
+        "Disattivalo",
+})
+
+CATALOG["de"].update({
+    "A systemd user timer can run “wt-platoon --snapshot” without any window: it records the data of the day and sends the Discord messages that are due, once a day by default. To enable it, open a terminal in the source folder and follow the steps below.":
+        "Ein systemd-Benutzertimer kann „wt-platoon --snapshot“ ganz ohne Fenster ausführen: Er zeichnet die Daten des Tages auf und sendet die fälligen Discord-Nachrichten, standardmäßig einmal am Tag. Um ihn zu aktivieren, öffne ein Terminal im Quellordner und folge den Schritten unten.",
+    "Install and enable it for your account":
+        "Für dein Konto installieren und aktivieren",
+    "Or install it for all users":
+        "Oder für alle Benutzer installieren",
+    "Then enable it (only after installing for all users)":
+        "Dann aktivieren (nur nach Installation für alle)",
+    "Check that it is active":
+        "Prüfen, ob er aktiv ist",
+    "To run it every hour, edit the timer":
+        "Für stündliche Ausführung den Timer bearbeiten",
+    "and add these lines":
+        "und diese Zeilen hinzufügen",
+    "Disable it":
+        "Deaktivieren",
+})
+
+CATALOG["ru"].update({
+    "A systemd user timer can run “wt-platoon --snapshot” without any window: it records the data of the day and sends the Discord messages that are due, once a day by default. To enable it, open a terminal in the source folder and follow the steps below.":
+        "Пользовательский таймер systemd может запускать «wt-platoon --snapshot» без окна: он записывает данные за день и отправляет сообщения Discord, для которых подошёл срок, по умолчанию раз в день. Чтобы включить его, откройте терминал в папке с исходным кодом и выполните шаги ниже.",
+    "Install and enable it for your account":
+        "Установить и включить для вашей учётной записи",
+    "Or install it for all users":
+        "Или установить для всех пользователей",
+    "Then enable it (only after installing for all users)":
+        "Затем включить (только после установки для всех)",
+    "Check that it is active":
+        "Проверить, что он включён",
+    "To run it every hour, edit the timer":
+        "Чтобы запускать каждый час, измените таймер",
+    "and add these lines":
+        "и добавьте эти строки",
+    "Disable it":
+        "Отключить",
+})

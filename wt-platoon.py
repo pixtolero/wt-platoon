@@ -270,6 +270,7 @@ def load_config() -> dict:
     defaults = {
         "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "", "discord_names": False, "discord_weekly": False,
+        "discord_periodic": False, "discord_hours": 24,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
     }
@@ -1016,9 +1017,80 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     return True
 
 
+PERIODIC_STATE = HISTORY_DB.parent / "discord_periodic.json"
+PERIODIC_RETRY = dt.timedelta(hours=1)  # after a send that did not go through
+_periodic_lock = threading.Lock()
+
+
+def periodic_hours(cfg: dict) -> int | None:
+    """Hours between two automatic Discord messages, None when it is off."""
+    if not (cfg.get("discord_periodic") and cfg.get("discord_webhook")):
+        return None
+    try:
+        return max(1, int(cfg.get("discord_hours", 24)))
+    except (TypeError, ValueError):
+        return None
+
+
+def _read_state(path: Path) -> dict:
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        return state if isinstance(state, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def periodic_due(cfg: dict, now: dt.datetime, path: Path = PERIODIC_STATE,
+                 slack: dt.timedelta = dt.timedelta(minutes=1)) -> bool:
+    """True when the automatic message is on and its interval has passed.
+    ``slack`` absorbs the irregularity of whatever wakes us up."""
+    hours = periodic_hours(cfg)
+    if hours is None:
+        return False
+    state = _read_state(path)
+
+    def passed(key: str, wait: dt.timedelta) -> bool:
+        try:
+            age = now - dt.datetime.fromisoformat(state[key])
+        except (KeyError, TypeError, ValueError):
+            return True
+        # a date in the future (clock set back) must not block the sending
+        return age < dt.timedelta(0) or age >= wait - min(slack, wait / 4)
+
+    return (passed("sent", dt.timedelta(hours=hours))
+            and passed("tried", PERIODIC_RETRY))
+
+
+def send_periodic_if_due(cfg: dict, data: dict, history: list,
+                         path: Path = PERIODIC_STATE, sender=None, now=None,
+                         slack: dt.timedelta = dt.timedelta(minutes=1)) -> bool:
+    """Send the automatic message when due. Returns True if sent; raises
+    ValueError (without the webhook URL) when Discord cannot be reached."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    with _periodic_lock:
+        if not periodic_due(cfg, now, path, slack):
+            return False
+        state = {**_read_state(path), "tried": now.isoformat()}
+        try:  # noted first: without a record we would send again and again
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(state), encoding="utf-8")
+        except OSError:
+            return False
+        if not is_complete(data):
+            return False
+        (sender or send_discord)(cfg["discord_webhook"], data, history,
+                                 bool(cfg.get("discord_names")))
+        try:
+            path.write_text(json.dumps({**state, "sent": now.isoformat()}),
+                            encoding="utf-8")
+        except OSError:
+            pass
+        return True
+
+
 def run_snapshot() -> int:
-    """Headless run (``--snapshot``): record today's data and, when enabled,
-    send the weekly Discord summary. Meant for a daily timer."""
+    """Headless run (``--snapshot``): record today's data and send the Discord
+    messages that are due. Meant for a systemd timer (daily by default)."""
     cfg = load_config()
     set_language(cfg["language"])
     tag = cfg["squadron_tag"]
@@ -1033,12 +1105,16 @@ def run_snapshot() -> int:
         saved = save_snapshot(data)
         history = load_history(tag)
         sent = send_weekly_if_due(cfg, data, history)
+        # the timer starts at a random time within 30 minutes
+        periodic = send_periodic_if_due(cfg, data, history,
+                                        slack=dt.timedelta(minutes=35))
     except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
         print(f"wt-platoon: {exc}", file=sys.stderr)
         return 1
     print(f"wt-platoon: {tag}: {len(data['members'])} members"
           f"{'' if saved else ' (incomplete list, not recorded)'}"
-          f"{', weekly summary sent' if sent else ''}.")
+          f"{', weekly summary sent' if sent else ''}"
+          f"{', stats sent' if periodic else ''}.")
     return 0
 
 
@@ -1156,8 +1232,9 @@ class SettingsDialog(Adw.PreferencesWindow):
             title=tr("Discord (optional)"),
             description=tr(
                 "Webhook URL of the channel that receives the squadron stats. "
-                "Keep it private. Nothing is sent until you choose "
-                "“Send stats to Discord” in the menu."
+                "Keep it private. Nothing is sent unless you choose "
+                "“Send stats to Discord” in the menu or turn on an automatic "
+                "sending below."
             ),
         )
         self.discord_row = Adw.PasswordEntryRow(title=tr("Webhook URL"))
@@ -1179,6 +1256,46 @@ class SettingsDialog(Adw.PreferencesWindow):
         )
         self.discord_weekly.set_active(bool(app_window.cfg.get("discord_weekly")))
         discord_group.add(self.discord_weekly)
+        self.discord_periodic = Adw.SwitchRow(
+            title=tr("Send every few hours"),
+            subtitle=tr("Sends the stats while the app is running, or from the systemd "
+                        "timer. The squadron is fetched as often as needed. Needs a "
+                        "webhook URL."),
+        )
+        self.discord_periodic.set_active(bool(app_window.cfg.get("discord_periodic")))
+        discord_group.add(self.discord_periodic)
+        self.discord_hours = Adw.SpinRow.new_with_range(1, 168, 1)
+        self.discord_hours.set_title(tr("Send every (hours)"))
+        self.discord_hours.set_value(float(app_window.cfg.get("discord_hours", 24)))
+        self.discord_hours.set_sensitive(self.discord_periodic.get_active())
+        discord_group.add(self.discord_hours)
+
+        systemd_group = Adw.PreferencesGroup(
+            title=tr("Without the app open (systemd)"),
+            description=tr(
+                "A systemd user timer can run “wt-platoon --snapshot” without any "
+                "window: it records the data of the day and sends the Discord messages "
+                "that are due, once a day by default. To enable it, open a terminal in "
+                "the source folder and follow the steps below."),
+        )
+        for title, command in (
+            (tr("Install and enable it for your account"), "./install.sh --timer"),
+            (tr("Or install it for all users"), "sudo make install-systemd"),
+            (tr("Then enable it (only after installing for all users)"),
+             "systemctl --user daemon-reload\n"
+             "systemctl --user enable --now wt-platoon-snapshot.timer"),
+            (tr("Check that it is active"),
+             "systemctl --user list-timers wt-platoon-snapshot.timer"),
+            (tr("To run it every hour, edit the timer"),
+             "systemctl --user edit wt-platoon-snapshot.timer"),
+            (tr("and add these lines"), "[Timer]\nOnCalendar=\nOnCalendar=hourly"),
+            (tr("Disable it"),
+             "systemctl --user disable --now wt-platoon-snapshot.timer"),
+        ):
+            row = Adw.ActionRow(use_markup=False, title=title, subtitle=command)
+            row.set_subtitle_selectable(True)
+            systemd_group.add(row)
+        systemd_group.set_visible(not IN_FLATPAK)  # no user units from a sandbox
 
         language_group = Adw.PreferencesGroup()
         self.language_codes = ["auto", *LANGUAGES]
@@ -1223,6 +1340,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         page.add(background_group)
         page.add(language_group)
         page.add(discord_group)
+        page.add(systemd_group)
         self.add(page)
 
         self.tag_row.connect("apply", self._on_apply)
@@ -1231,6 +1349,8 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
         self.discord_weekly.connect("notify::active", self._on_apply)
+        self.discord_periodic.connect("notify::active", self._on_apply)
+        self.discord_hours.connect("changed", self._on_apply)
         self.background_row.connect("notify::active", self._on_background_toggled)
         self.autostart_row.connect("notify::active", self._on_apply)
         self.fetch_hours.connect("changed", self._on_apply)
@@ -1254,12 +1374,16 @@ class SettingsDialog(Adw.PreferencesWindow):
     def _on_apply(self, *args):
         cfg = self.app_window.cfg
         before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"))
+        periodic_before = periodic_hours(cfg)
         self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
         self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
         self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
         self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
         self.app_window.cfg["discord_names"] = self.discord_names.get_active()
         self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
+        cfg["discord_periodic"] = self.discord_periodic.get_active()
+        cfg["discord_hours"] = int(self.discord_hours.get_value())
+        self.discord_hours.set_sensitive(cfg["discord_periodic"])
         self.app_window.cfg["language"] = self.language_codes[
             self.language_row.get_selected()]
         cfg["background"] = self.background_row.get_active()
@@ -1272,7 +1396,8 @@ class SettingsDialog(Adw.PreferencesWindow):
             except OSError as exc:
                 self.app_window.show_toast(tr(
                     "Could not change the start at login setting: {error}", error=exc))
-        if before[0] != cfg["background"] or before[2] != cfg["fetch_hours"]:
+        if (before[0] != cfg["background"] or before[2] != cfg["fetch_hours"]
+                or periodic_before != periodic_hours(cfg)):
             self.app_window.apply_background()
 
 
@@ -1751,7 +1876,7 @@ class MainWindow(Adw.ApplicationWindow):
         if self._timer:
             GLib.source_remove(self._timer)
             self._timer = 0
-        if on:
+        if on or periodic_hours(self.cfg):
             self._timer = GLib.timeout_add_seconds(BACKGROUND_TICK, self._on_tick)
 
     def _on_close_request(self, *_args):
@@ -1765,7 +1890,13 @@ class MainWindow(Adw.ApplicationWindow):
         hours = float(self.cfg.get("fetch_hours", 6))
         now = dt.datetime.now(dt.timezone.utc)
         data = self.data if self.data and self._is_current(self.data["tag"]) else None
-        if (tag and due_for_fetch(data, hours, now)
+        background = bool(self.cfg.get("background"))
+        every = periodic_hours(self.cfg)
+        if every:
+            hours = min(hours, every) if background else every
+        due = periodic_due(self.cfg, now) or (
+            background and due_for_fetch(data, hours, now))
+        if (tag and due
                 and retry_allowed(self._failures, self._last_failure, hours, now)):
             threading.Thread(target=self._fetch_worker, args=(tag, True),
                              daemon=True).start()
@@ -1814,6 +1945,13 @@ class MainWindow(Adw.ApplicationWindow):
         except ValueError as exc:
             GLib.idle_add(self.show_toast, str(exc))
 
+    def _periodic_worker(self, data: dict, history: list):
+        try:
+            if send_periodic_if_due(self.cfg, data, history):
+                GLib.idle_add(self.show_toast, tr("Stats sent to Discord."))
+        except ValueError as exc:
+            GLib.idle_add(self.show_toast, str(exc))
+
     def _fetch_schedule_worker(self):
         try:
             sched = fetch_season_schedule()
@@ -1837,6 +1975,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._reload_history()  # includes today's snapshot
         if fresh and self.cfg.get("discord_weekly"):
             threading.Thread(target=self._weekly_worker,
+                             args=(data, list(self.history)), daemon=True).start()
+        if periodic_hours(self.cfg):
+            threading.Thread(target=self._periodic_worker,
                              args=(data, list(self.history)), daemon=True).start()
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())

@@ -287,6 +287,50 @@ class LogicTests(unittest.TestCase):
                 patch.object(self.app.shutil, "which", return_value=None):
             self.assertEqual(self.app.launch_command(), ["/nix/x/bin/wt-platoon"])
 
+    def test_periodic_message_follows_the_interval(self):
+        cfg = {"discord_webhook": "x", "discord_periodic": True, "discord_hours": 6}
+        data = self._discord_data()
+        path = Path(tempfile.mkdtemp()) / "periodic.json"
+        t0 = dt.datetime(2026, 12, 12, 8, 0, tzinfo=dt.timezone.utc)
+        sent = []
+
+        def send(hours, **extra):
+            return self.app.send_periodic_if_due(
+                {**cfg, **extra}, data, [], path, lambda *a: sent.append(a),
+                t0 + dt.timedelta(hours=hours))
+
+        self.assertFalse(send(0, discord_periodic=False))
+        self.assertFalse(send(0, discord_webhook=""))
+        self.assertTrue(send(0))
+        self.assertFalse(send(5.5))
+        self.assertTrue(send(6))
+        self.assertEqual(len(sent), 2)
+
+    def test_periodic_message_is_not_retried_at_once(self):
+        cfg = {"discord_webhook": "x", "discord_periodic": True, "discord_hours": 24}
+        path = Path(tempfile.mkdtemp()) / "periodic.json"
+        t0 = dt.datetime(2026, 12, 12, 8, 0, tzinfo=dt.timezone.utc)
+
+        def refuse(*_args):
+            raise ValueError("no")
+
+        with self.assertRaises(ValueError):
+            self.app.send_periodic_if_due(cfg, self._discord_data(), [], path, refuse, t0)
+        due = lambda minutes: self.app.periodic_due(  # noqa: E731
+            cfg, t0 + dt.timedelta(minutes=minutes), path)
+        self.assertFalse(due(10))
+        self.assertTrue(due(60))
+
+    def test_periodic_message_tolerates_the_timer_jitter(self):
+        cfg = {"discord_webhook": "x", "discord_periodic": True, "discord_hours": 24}
+        path = Path(tempfile.mkdtemp()) / "periodic.json"
+        t0 = dt.datetime(2026, 12, 12, 0, 25, tzinfo=dt.timezone.utc)
+        self.app.send_periodic_if_due(cfg, self._discord_data(), [], path,
+                                      lambda *a: None, t0)
+        early = t0 + dt.timedelta(hours=23, minutes=35)  # next day, smaller delay
+        self.assertTrue(self.app.periodic_due(cfg, early, path, dt.timedelta(minutes=35)))
+        self.assertFalse(self.app.periodic_due(cfg, early, path))
+
     def test_csv_helpers(self):
         self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")
         self.assertEqual(self.app.csv_safe("Bob"), "Bob")
