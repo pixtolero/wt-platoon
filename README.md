@@ -50,6 +50,34 @@ that are too old.
 
 ## Install
 
+### Packages
+
+Each [release](https://github.com/pixtolero/wt-platoon/releases/latest) carries ready-made packages.
+Download the one for your distribution, then replace `X.Y.Z` with its version:
+
+Debian 13+ / Ubuntu 24.04+ / Linux Mint 22+:
+
+    sudo apt install ./wt-platoon_X.Y.Z_all.deb
+
+Fedora 40+:
+
+    sudo dnf install ./wt-platoon-X.Y.Z-1.*.noarch.rpm
+
+Arch / CachyOS / EndeavourOS / Manjaro:
+
+    sudo pacman -U ./wt-platoon-X.Y.Z-1-any.pkg.tar.zst
+
+Flatpak (any distribution, the GNOME runtime comes from Flathub):
+
+    flatpak install --user ./wt-platoon.flatpak
+    flatpak run io.github.pixtolero.WTPlatoon
+
+NixOS / Nix (flakes enabled):
+
+    nix profile install github:pixtolero/wt-platoon
+
+### From source
+
     ./install.sh              # for the current user
     ./install.sh --timer      # same, plus one background snapshot a day (systemd user timer)
     ./install.sh --uninstall
@@ -88,7 +116,7 @@ Data comes from web pages that can change without notice.
 
 ## Releases & versioning
 
-[Semantic Versioning](https://semver.org/); the version is `__version__` in `wt-platoon.py` (`python wt-platoon.py --version`) and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release on the [Releases page](https://github.com/pixtolero/wt-platoon/releases) provides a `.tar.gz`, a `.zip` and `SHA256SUMS`.
+[Semantic Versioning](https://semver.org/); the version is `__version__` in `wt-platoon.py` (`python wt-platoon.py --version`) and changes are listed in [CHANGELOG.md](CHANGELOG.md). Each release on the [Releases page](https://github.com/pixtolero/wt-platoon/releases) provides the deb, RPM, Arch and Flatpak packages, plus a `.tar.gz`, a `.zip` and their `SHA256SUMS`.
 
 ### Releasing (maintainers)
 
