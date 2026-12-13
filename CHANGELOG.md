@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-13
+
 ### Added
 - Preferences: what the systemd user timer does and how to enable or disable it.
 - Check for a newer release at startup, with a link to download it (can be turned off in Preferences).
@@ -77,7 +79,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.2.2...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/pixtolero/wt-platoon/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/pixtolero/wt-platoon/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/pixtolero/wt-platoon/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/pixtolero/wt-platoon/compare/v1.1.0...v1.2.0
