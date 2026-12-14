@@ -12,7 +12,7 @@
 # Run:  python wt-platoon.py
 
 # Single source of truth for the version (read by scripts/release.py and install.sh).
-__version__ = "1.3.1"
+__version__ = "1.3.2"
 
 import sys
 
@@ -232,6 +232,20 @@ def set_autostart(enabled: bool, path: Path = AUTOSTART_FILE,
         path.write_text(autostart_entry(command or launch_command()), encoding="utf-8")
     else:
         path.unlink(missing_ok=True)
+
+
+def repair_autostart(cfg: dict, path: Path = AUTOSTART_FILE,
+                     command: list[str] | None = None) -> None:
+    """Write the start-at-login entry again when the setting is on and the file
+    is gone (uninstall of another copy, cleanup). An existing file is left as it
+    is, so that edits made to it are kept."""
+    if not (cfg.get("autostart") and cfg.get("background")) or IN_FLATPAK:
+        return
+    try:
+        if not path.exists():
+            set_autostart(True, path, command)
+    except OSError as exc:
+        print(f"Could not restore the start at login entry: {exc}", file=sys.stderr)
 
 
 def tray_icon_theme_path() -> str:
@@ -1396,6 +1410,7 @@ class MainWindow(Adw.ApplicationWindow):
         super().__init__(application=app, title=APP_NAME)
         self.cfg = load_config()
         set_language(self.cfg["language"])  # before any widget text is built
+        repair_autostart(self.cfg)
         self.data = None
         self.schedule = None
         self._failures = 0          # failed fetches in a row
