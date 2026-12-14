@@ -341,6 +341,20 @@ class LogicTests(unittest.TestCase):
         with patch.object(self.app.requests, "get", side_effect=offline):
             self.assertIsNone(self.app.check_for_update())
 
+    def test_missing_autostart_entry_is_restored(self):
+        path = Path(tempfile.mkdtemp()) / "autostart" / "app.desktop"
+        on = {"autostart": True, "background": True}
+        for cfg in ({"autostart": False, "background": True},
+                    {"autostart": True, "background": False}):
+            self.app.repair_autostart(cfg, path, ["/usr/bin/wt-platoon"])
+            self.assertFalse(path.exists())
+        self.app.repair_autostart(on, path, ["/usr/bin/wt-platoon"])
+        self.assertIn('Exec="/usr/bin/wt-platoon" "--background"',
+                      path.read_text(encoding="utf-8"))
+        path.write_text("edited", encoding="utf-8")
+        self.app.repair_autostart(on, path, ["/usr/bin/wt-platoon"])
+        self.assertEqual(path.read_text(encoding="utf-8"), "edited")
+
     def test_csv_helpers(self):
         self.assertEqual(self.app.csv_safe("=1+1"), "'=1+1")
         self.assertEqual(self.app.csv_safe("Bob"), "Bob")
