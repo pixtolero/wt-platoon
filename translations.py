@@ -92,6 +92,10 @@ def tr(msgid: str, **fields) -> str:
 CATALOG: dict[str, dict[str, str]] = {}
 
 CATALOG["fr"] = {
+    "War Thunder forum and GitHub file unavailable.": "Forum War Thunder et fichier GitHub indisponibles.",
+    "Season dates are out of date. New dates are announced on Discord.": "Les dates de saison sont périmées. Les nouvelles dates sont annoncées sur Discord.",
+    "War Thunder forum unavailable: season dates come from GitHub.": "Forum War Thunder indisponible : les dates de saison viennent de GitHub.",
+    "From GitHub · updated {date}": "Source GitHub · mis à jour le {date}",
     "Welcome to WT-Platoon": "Bienvenue dans WT-Platoon",
     "Enter your squadron tag below — it's the short identifier shown in brackets in War Thunder (e.g. PIXTO).\nData is fetched from the public page on warthunder.com.":
         "Saisissez ci-dessous le tag de votre escadron — c'est l'identifiant court affiché entre crochets dans War Thunder (ex. PIXTO).\nLes données sont récupérées sur la page publique de warthunder.com.",
@@ -203,6 +207,10 @@ CATALOG["fr"] = {
 }
 
 CATALOG["es"] = {
+    "War Thunder forum and GitHub file unavailable.": "Foro de War Thunder y archivo de GitHub no disponibles.",
+    "Season dates are out of date. New dates are announced on Discord.": "Las fechas de la temporada están desactualizadas. Las nuevas se anuncian en Discord.",
+    "War Thunder forum unavailable: season dates come from GitHub.": "Foro de War Thunder no disponible: las fechas de la temporada vienen de GitHub.",
+    "From GitHub · updated {date}": "Desde GitHub · actualizado {date}",
     "Welcome to WT-Platoon": "Bienvenido a WT-Platoon",
     "Enter your squadron tag below — it's the short identifier shown in brackets in War Thunder (e.g. PIXTO).\nData is fetched from the public page on warthunder.com.":
         "Introduce abajo la etiqueta de tu escuadrón: es el identificador corto que aparece entre corchetes en War Thunder (p. ej. PIXTO).\nLos datos se obtienen de la página pública de warthunder.com.",
@@ -314,6 +322,10 @@ CATALOG["es"] = {
 }
 
 CATALOG["it"] = {
+    "War Thunder forum and GitHub file unavailable.": "Forum di War Thunder e file su GitHub non disponibili.",
+    "Season dates are out of date. New dates are announced on Discord.": "Le date della stagione non sono aggiornate. Le nuove date vengono annunciate su Discord.",
+    "War Thunder forum unavailable: season dates come from GitHub.": "Forum di War Thunder non disponibile: le date della stagione provengono da GitHub.",
+    "From GitHub · updated {date}": "Da GitHub · aggiornato {date}",
     "Welcome to WT-Platoon": "Benvenuto in WT-Platoon",
     "Enter your squadron tag below — it's the short identifier shown in brackets in War Thunder (e.g. PIXTO).\nData is fetched from the public page on warthunder.com.":
         "Inserisci qui sotto il tag del tuo squadrone: è l'identificativo breve mostrato tra parentesi quadre in War Thunder (es. PIXTO).\nI dati vengono letti dalla pagina pubblica di warthunder.com.",
@@ -425,6 +437,10 @@ CATALOG["it"] = {
 }
 
 CATALOG["de"] = {
+    "War Thunder forum and GitHub file unavailable.": "War-Thunder-Forum und GitHub-Datei nicht verfügbar.",
+    "Season dates are out of date. New dates are announced on Discord.": "Die Saisondaten sind veraltet. Neue Termine werden auf Discord angekündigt.",
+    "War Thunder forum unavailable: season dates come from GitHub.": "War-Thunder-Forum nicht verfügbar: Die Saisondaten stammen von GitHub.",
+    "From GitHub · updated {date}": "Von GitHub · aktualisiert {date}",
     "Welcome to WT-Platoon": "Willkommen bei WT-Platoon",
     "Enter your squadron tag below — it's the short identifier shown in brackets in War Thunder (e.g. PIXTO).\nData is fetched from the public page on warthunder.com.":
         "Gib unten das Kürzel deiner Staffel ein – es ist die kurze Kennung in eckigen Klammern in War Thunder (z. B. PIXTO).\nDie Daten werden von der öffentlichen Seite auf warthunder.com abgerufen.",
@@ -536,6 +552,10 @@ CATALOG["de"] = {
 }
 
 CATALOG["ru"] = {
+    "War Thunder forum and GitHub file unavailable.": "Форум War Thunder и файл на GitHub недоступны.",
+    "Season dates are out of date. New dates are announced on Discord.": "Даты сезона устарели. Новые даты объявляются в Discord.",
+    "War Thunder forum unavailable: season dates come from GitHub.": "Форум War Thunder недоступен: даты сезона взяты с GitHub.",
+    "From GitHub · updated {date}": "Из GitHub · обновлено {date}",
     "Welcome to WT-Platoon": "Добро пожаловать в WT-Platoon",
     "Enter your squadron tag below — it's the short identifier shown in brackets in War Thunder (e.g. PIXTO).\nData is fetched from the public page on warthunder.com.":
         "Введите ниже тег вашей эскадрильи — это короткий идентификатор в скобках в War Thunder (например, PIXTO).\nДанные загружаются с публичной страницы warthunder.com.",

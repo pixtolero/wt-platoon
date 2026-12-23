@@ -4,6 +4,7 @@ GTK is replaced by a stub: only the pure functions are exercised, the
 interface itself is not."""
 import datetime as dt
 import importlib.util
+import json
 import os
 import sqlite3
 import sys
@@ -293,8 +294,44 @@ class LogicTests(unittest.TestCase):
         response = MagicMock(content=feed.encode("utf-8"))
         with patch.object(self.app, "_resolve_season_feed_url", return_value="u"), \
                 patch.object(self.app.requests, "get", return_value=response):
-            schedule = self.app.fetch_season_schedule()
+            schedule = self.app.fetch_forum_schedule()
         self.assertEqual([w["br"] for w in schedule["weeks"]], [14.7])
+
+    def test_season_file(self):
+        content = {"season_start": "2027-01-01", "season_end": "2027-02-28", "weeks": [
+            {"start": "2027-02-22", "end": "2027-02-28", "br": 4.7, "end_of_season": True},
+            {"start": "2027-01-01", "end": "2027-01-07", "br": 14.7}]}
+        schedule = self.app.parse_season_file(content)
+        self.assertEqual([w["num"] for w in schedule["weeks"]], [1, None])
+        for bad in ({}, [], {**content, "season_end": "2026-01-01"},
+                    {**content, "weeks": [{"br": 1}]}):
+            with self.assertRaises(ValueError):
+                self.app.parse_season_file(bad)
+        shipped = json.loads((ROOT / "data" / "season.json").read_text(encoding="utf-8"))
+        self.app.parse_season_file(shipped)
+
+    def test_season_source_and_alert(self):
+        today = dt.date(2027, 1, 10)
+        old = {"season_end": dt.date(2026, 12, 31)}
+        new = {"season_end": dt.date(2027, 2, 28)}
+
+        def run(forum, saved):
+            def fake(value):
+                if value is None:
+                    return MagicMock(side_effect=ValueError("down"))
+                return MagicMock(return_value=value)
+            with patch.object(self.app, "fetch_forum_schedule", fake(forum)), \
+                    patch.object(self.app, "fetch_file_schedule", fake(saved)):
+                s = self.app.fetch_season_schedule(today)
+            return s["source"], self.app.season_alert(s, today) is not None
+
+        self.assertEqual(run(new, old), ("forum", False))
+        self.assertEqual(run(None, new), ("file", True))   # forum closed
+        self.assertEqual(run(old, new), ("file", False))   # forum frozen
+        self.assertEqual(run(old, None), ("forum", True))
+        self.assertEqual(run(None, old), ("file", True))
+        with self.assertRaises(ValueError):
+            run(None, None)
 
     def test_launch_command_uses_the_package_wrapper(self):
         with patch.dict(os.environ, {"WT_PLATOON_LAUNCHER": "/nix/x/bin/wt-platoon"}), \
