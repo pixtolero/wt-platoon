@@ -94,9 +94,27 @@ a day.
 
 English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. `translations.py` and `tray.py` must sit next to `wt-platoon.py`.
 
+## Season dates
+
+The schedule comes from the War Thunder forum. When the forum is unavailable or only has an ended season, the app reads [`data/season.json`](data/season.json) from the `main` branch on GitHub and shows an alert if needed. New dates are announced on Discord; to publish them, edit that file (no new release needed):
+
+```json
+{
+  "season_start": "2027-01-01",
+  "season_end": "2027-02-28",
+  "weeks": [
+    {"start": "2027-01-01", "end": "2027-01-07", "br": 14.7},
+    {"start": "2027-02-22", "end": "2027-02-28", "br": 4.7, "end_of_season": true}
+  ]
+}
+```
+
+The values above are examples. Dates are `YYYY-MM-DD`, weeks are numbered automatically, and `weeks` may be left empty.
+
 ## Data and privacy
 
-The app reads public pages on warthunder.com, forum.warthunder.com. At startup it also
+The app reads public pages on warthunder.com, forum.warthunder.com
+(and the season file on raw.githubusercontent.com if needed). At startup it also
 asks api.github.com for the latest release, to tell you about updates (you can turn this
 off in Preferences; nothing is installed automatically). Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 

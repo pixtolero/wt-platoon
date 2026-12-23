@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- Season dates are read from `data/season.json` on GitHub when the War Thunder forum is unavailable or only shows an ended season, with an alert in the app.
+
 ## [1.3.2] - 2026-12-14
 
 ### Fixed

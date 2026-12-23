@@ -5,7 +5,8 @@
 #
 # Fetches public squadron data from warthunder.com, shows members,
 # filters/sorts them, and exports to CSV. Also fetches the current
-# Squadron Battles season schedule from forum.warthunder.com.
+# Squadron Battles season schedule from forum.warthunder.com, or from
+# data/season.json on GitHub when the forum cannot provide it.
 #
 # Dependencies (Arch/CachyOS):
 #   sudo pacman -S python-gobject gtk4 libadwaita python-requests python-beautifulsoup4
@@ -75,6 +76,11 @@ SEASON_FEED_URL = (
 SEASON_FEED_SEARCH = (
     'https://forum.warthunder.com/search.json?q='
     'title%3A%22Season%20Schedule%20for%20Squadron%20Battles%22%20order%3Alatest'
+)
+
+# season dates edited by hand, used when the forum cannot provide them
+SEASON_FILE_URL = (
+    "https://raw.githubusercontent.com/pixtolero/wt-platoon/main/data/season.json"
 )
 
 DATE_RE = re.compile(r"\d{2}\.\d{2}\.\d{4}")
@@ -836,7 +842,7 @@ def _year_for(month: int, ref_year: int, ref_month: int) -> int:
     return ref_year
 
 
-def fetch_season_schedule() -> dict:
+def fetch_forum_schedule() -> dict:
     """Fetch and parse the current SQB season schedule from the forum RSS."""
     url = _resolve_season_feed_url()
     resp = requests.get(url, headers=UA, timeout=20)
@@ -896,6 +902,75 @@ def fetch_season_schedule() -> dict:
         "weeks": weeks,
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def parse_season_file(content: dict) -> dict:
+    """Schedule from the content of data/season.json. ValueError if invalid."""
+    day = dt.date.fromisoformat
+    try:
+        start, end = day(content["season_start"]), day(content["season_end"])
+        weeks, num = [], 0
+        for entry in sorted(content.get("weeks", []), key=lambda w: w["start"]):
+            tail = bool(entry.get("end_of_season", False))
+            num += not tail
+            week = {"num": None if tail else num, "br": float(entry["br"]),
+                    "start": day(entry["start"]), "end": day(entry["end"]),
+                    "tail": tail}
+            if not start <= week["start"] <= week["end"] <= end:
+                raise ValueError(f"week outside of the season: {entry}")
+            weeks.append(week)
+        if start > end:
+            raise ValueError("season_start is after season_end")
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ValueError(f"invalid season file: {exc!r}") from None
+    return {
+        "title": f"Squadron Battles ({start:%d.%m} - {end:%d.%m.%Y})",
+        "source_url": SEASON_FILE_URL,
+        "season_start": start,
+        "season_end": end,
+        "weeks": weeks,
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def fetch_file_schedule() -> dict:
+    resp = requests.get(SEASON_FILE_URL, headers=UA, timeout=20)
+    resp.raise_for_status()
+    return parse_season_file(resp.json())
+
+
+def fetch_season_schedule(today: dt.date | None = None) -> dict:
+    """The forum schedule while its season is running. When the forum fails or
+    only has an ended season, the file on GitHub is used. ``source`` and
+    ``forum_failed`` tell the interface which alert to show."""
+    today = today or dt.date.today()
+    forum = None
+    try:
+        forum = {**fetch_forum_schedule(), "source": "forum", "forum_failed": False}
+        if forum["season_end"] >= today:
+            return forum
+    except Exception as exc:
+        print(f"Could not read the season schedule from the forum: {exc}")
+    try:
+        saved = fetch_file_schedule()
+    except (requests.RequestException, ValueError) as exc:
+        if forum:
+            return forum
+        print(f"Could not read the season file: {exc}")
+        raise ValueError(tr("War Thunder forum and GitHub file unavailable.")) from None
+    if forum and saved["season_end"] <= forum["season_end"]:
+        return forum
+    return {**saved, "source": "file", "forum_failed": forum is None}
+
+
+def season_alert(schedule: dict, today: dt.date | None = None) -> str | None:
+    """Warning to show about the season dates, or None."""
+    today = today or dt.date.today()
+    if schedule["season_end"] < today:
+        return tr("Season dates are out of date. New dates are announced on Discord.")
+    if schedule["forum_failed"]:
+        return tr("War Thunder forum unavailable: season dates come from GitHub.")
+    return None
 
 
 # --------------------------------------------------------------------------- #
@@ -1435,6 +1510,10 @@ class MainWindow(Adw.ApplicationWindow):
         self.update_banner.connect("button-clicked", self._on_download_clicked)
         self.update_url = REPO_URL + "/releases"
 
+        # season dates alert: stays while the squadron banner comes and goes
+        self.season_banner = Adw.Banner()
+        self.season_banner.set_use_markup(False)
+
         self.view_stack = Adw.ViewStack()
         switcher = Adw.ViewSwitcher(
             stack=self.view_stack, policy=Adw.ViewSwitcherPolicy.WIDE
@@ -1718,6 +1797,7 @@ class MainWindow(Adw.ApplicationWindow):
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self.update_banner)
+        content.append(self.season_banner)
         content.append(self.banner)
         content.append(self.view_stack)
         toolbar.set_content(content)
@@ -2019,11 +2099,16 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _on_schedule(self, sched: dict):
         self.schedule = sched
+        alert = season_alert(sched)
+        self.season_banner.set_title(alert or "")
+        self.season_banner.set_revealed(alert is not None)
         self.render_schedule()
         self.render_history()  # curves are limited to the current season
         return GLib.SOURCE_REMOVE
 
     def _on_schedule_error(self, message: str):
+        self.season_banner.set_title(message)
+        self.season_banner.set_revealed(True)
         self.sre_title.set_text(tr("SRE — season schedule unavailable"))
         self.sre_updated.set_text(message[:200])
         child = self.sre_weeks_list.get_first_child()
@@ -2501,9 +2586,10 @@ class MainWindow(Adw.ApplicationWindow):
             status = None
 
         self.sre_title.set_text(s["title"])
+        updated = self._fmt_datetime(s["fetched_at"])
         self.sre_updated.set_text(
-            tr("From forum.warthunder.com · updated {date}",
-               date=self._fmt_datetime(s["fetched_at"]))
+            tr("From GitHub · updated {date}", date=updated) if s["source"] == "file"
+            else tr("From forum.warthunder.com · updated {date}", date=updated)
         )
 
         # stat cards: start, end, days left / current max BR
