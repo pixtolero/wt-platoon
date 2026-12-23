@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-23
+
 ### Added
 - Season dates are read from `data/season.json` on GitHub when the War Thunder forum is unavailable or only shows an ended season, with an alert in the app.
 
@@ -92,7 +94,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/pixtolero/wt-platoon/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/pixtolero/wt-platoon/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/pixtolero/wt-platoon/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/pixtolero/wt-platoon/compare/v1.2.2...v1.3.0
