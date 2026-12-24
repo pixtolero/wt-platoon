@@ -473,6 +473,83 @@ class LogicTests(unittest.TestCase):
             path.write_text("not json")
             self.assertIsNone(self.app.cached_squadron("PIXTO", path, now))
 
+    def test_squadron_tag_config_migration(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps({"squadron_tag": "PIXTO"}), encoding="utf-8")
+            with patch.object(self.app, "CONFIG_FILE", path):
+                cfg = self.app.load_config()
+        self.assertEqual(cfg["squadron_tags"], ["PIXTO"])
+        self.app.set_squadron_tags(cfg, ["PIXTO", "other", "Other"], "OTHER")
+        self.assertEqual(cfg["squadron_tags"], ["PIXTO", "other"])
+        self.assertEqual(cfg["squadron_tag"], "other")
+        self.app.set_squadron_tags(cfg, [], "")
+        self.assertEqual((cfg["squadron_tags"], cfg["squadron_tag"]), ([], ""))
+
+    def test_cache_keeps_multiple_squadrons(self):
+        now = dt.datetime(2026, 12, 7, 10, 0, tzinfo=dt.timezone.utc)
+        first = {"tag": "PIXTO", "fetched_at": now.isoformat()}
+        second = {**first, "tag": "OTHER"}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "squadron.json"
+            self.app.store_squadron(first, path)
+            self.app.store_squadron(second, path)
+            self.assertEqual(self.app.cached_squadron("PIXTO", path, now), first)
+            self.assertEqual(self.app.cached_squadron("other", path, now), second)
+            legacy = Path(tmp) / "legacy.json"
+            legacy.write_text(json.dumps(first), encoding="utf-8")
+            self.assertEqual(self.app.cached_squadron("PIXTO", legacy, now), first)
+
+    def test_daily_summary_state_is_per_squadron(self):
+        data = self._discord_data()
+        other = {**data, "tag": "OTHER"}
+        cfg = {"discord_webhook": "https://discord.com/api/webhooks/1/a",
+               "discord_daily": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "daily.json"
+            sent = []
+
+            def sender(_webhook, payload, *_args, **_kwargs):
+                sent.append(payload["tag"])
+
+            self.assertTrue(self.app.send_daily_if_due(cfg, data, [], path, sender))
+            self.assertTrue(self.app.send_daily_if_due(cfg, other, [], path, sender))
+            self.assertFalse(self.app.send_daily_if_due(cfg, data, [], path, sender))
+            self.assertEqual(sent, ["T", "OTHER"])
+
+    def test_weekly_summary_state_is_per_squadron(self):
+        data = self._discord_data()
+        other = {**data, "tag": "OTHER"}
+        cfg = {"discord_webhook": "https://discord.com/api/webhooks/1/a",
+               "discord_weekly": True}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "weekly.json"
+            sent = []
+
+            def sender(_webhook, payload, *_args, **_kwargs):
+                sent.append(payload["tag"])
+
+            self.assertTrue(self.app.send_weekly_if_due(cfg, data, [], path, sender))
+            self.assertTrue(self.app.send_weekly_if_due(cfg, other, [], path, sender))
+            self.assertFalse(self.app.send_weekly_if_due(cfg, data, [], path, sender))
+            self.assertEqual(sent, ["T", "OTHER"])
+
+    def test_snapshot_processes_every_squadron(self):
+        cfg = {"squadron_tag": "T", "squadron_tags": ["T", "OTHER"],
+               "language": "en", "discord_daily": False, "discord_weekly": False}
+        data = self._discord_data()
+        with patch.object(self.app, "load_config", return_value=cfg), \
+                patch.object(self.app, "cached_squadron",
+                             side_effect=lambda tag: {**data, "tag": tag}) as cached, \
+                patch.object(self.app, "save_snapshot", return_value=True) as save, \
+                patch.object(self.app, "load_history", return_value=[]), \
+                patch.object(self.app, "send_daily_if_due", return_value=False), \
+                patch.object(self.app, "send_weekly_if_due", return_value=False):
+            result = self.app.run_snapshot()
+        self.assertEqual(result, 0)
+        self.assertEqual(cached.call_count, 2)
+        self.assertEqual(save.call_count, 2)
+
     def test_discord_url_must_be_a_webhook(self):
         with self.assertRaises(ValueError):
             self.app.send_discord("https://example.com/api/webhooks/1/a", {})

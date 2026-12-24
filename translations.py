@@ -103,7 +103,6 @@ CATALOG["fr"] = {
     "Save and fetch squadron": "Enregistrer et charger l'escadron",
     "General": "Général",
     "Squadron": "Escadron",
-    "Public tag used to fetch data from warthunder.com.": "Tag public utilisé pour récupérer les données sur warthunder.com.",
     "Low personal rating threshold": "Seuil de rating personnel bas",
     "Members at or below this personal clan rating are flagged.": "Les membres dont le rating personnel est inférieur ou égal à ce seuil sont signalés.",
     "Inactivity alert (days)": "Alerte d'inactivité (jours)",
@@ -218,7 +217,6 @@ CATALOG["es"] = {
     "Save and fetch squadron": "Guardar y cargar el escuadrón",
     "General": "General",
     "Squadron": "Escuadrón",
-    "Public tag used to fetch data from warthunder.com.": "Etiqueta pública usada para obtener los datos de warthunder.com.",
     "Low personal rating threshold": "Umbral de rating personal bajo",
     "Members at or below this personal clan rating are flagged.": "Se señala a los miembros con un rating personal igual o inferior a este umbral.",
     "Inactivity alert (days)": "Alerta de inactividad (días)",
@@ -333,7 +331,6 @@ CATALOG["it"] = {
     "Save and fetch squadron": "Salva e carica lo squadrone",
     "General": "Generale",
     "Squadron": "Squadrone",
-    "Public tag used to fetch data from warthunder.com.": "Tag pubblico usato per ottenere i dati da warthunder.com.",
     "Low personal rating threshold": "Soglia di rating personale basso",
     "Members at or below this personal clan rating are flagged.": "I membri con un rating personale pari o inferiore a questa soglia vengono segnalati.",
     "Inactivity alert (days)": "Avviso di inattività (giorni)",
@@ -448,7 +445,6 @@ CATALOG["de"] = {
     "Save and fetch squadron": "Speichern und Staffel laden",
     "General": "Allgemein",
     "Squadron": "Staffel",
-    "Public tag used to fetch data from warthunder.com.": "Öffentliches Kürzel zum Abrufen der Daten von warthunder.com.",
     "Low personal rating threshold": "Schwelle für niedriges persönliches Rating",
     "Members at or below this personal clan rating are flagged.": "Mitglieder mit einem persönlichen Rating auf oder unter dieser Schwelle werden markiert.",
     "Inactivity alert (days)": "Inaktivitätswarnung (Tage)",
@@ -563,7 +559,6 @@ CATALOG["ru"] = {
     "Save and fetch squadron": "Сохранить и загрузить эскадрилью",
     "General": "Общие",
     "Squadron": "Эскадрилья",
-    "Public tag used to fetch data from warthunder.com.": "Публичный тег для загрузки данных с warthunder.com.",
     "Low personal rating threshold": "Порог низкого личного рейтинга",
     "Members at or below this personal clan rating are flagged.": "Участники с личным рейтингом не выше этого порога отмечаются.",
     "Inactivity alert (days)": "Оповещение о неактивности (дни)",
@@ -989,4 +984,39 @@ CATALOG["ru"].update({
         "Скачать",
     "Version {version} is available.":
         "Доступна версия {version}.",
+})
+
+CATALOG["fr"].update({
+    "Squadron tags": "Tags d’escadrons",
+    "Active squadron": "Escadron actif",
+    "Public tags used to fetch data from warthunder.com.":
+        "Tags publics utilisés pour récupérer les données sur warthunder.com.",
+})
+
+CATALOG["es"].update({
+    "Squadron tags": "Tags de escuadrón",
+    "Active squadron": "Escuadrón activo",
+    "Public tags used to fetch data from warthunder.com.":
+        "Tags públicos utilizados para obtener datos de warthunder.com.",
+})
+
+CATALOG["it"].update({
+    "Squadron tags": "Tag degli squadroni",
+    "Active squadron": "Squadrone attivo",
+    "Public tags used to fetch data from warthunder.com.":
+        "Tag pubblici usati per recuperare i dati da warthunder.com.",
+})
+
+CATALOG["de"].update({
+    "Squadron tags": "Staffel-Tags",
+    "Active squadron": "Aktive Staffel",
+    "Public tags used to fetch data from warthunder.com.":
+        "Öffentliche Tags zum Abrufen der Daten von warthunder.com.",
+})
+
+CATALOG["ru"].update({
+    "Squadron tags": "Теги эскадрильи",
+    "Active squadron": "Активная эскадрилья",
+    "Public tags used to fetch data from warthunder.com.":
+        "Публичные теги для получения данных с warthunder.com.",
 })

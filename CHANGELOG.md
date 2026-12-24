@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- Multiple squadrons with an active selector, per-squadron caches and background/Discord snapshots.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added

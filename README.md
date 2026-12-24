@@ -3,11 +3,12 @@
 War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 
 - Member list with search, rank filter and low-rating flag
+- Multiple squadrons with an active selector and independent history
 - Squadron overview and rating histogram
 - Squadron Battles season schedule and ranking of the participants by clan rating
 - CSV export (to your home directory)
 - History: arrivals, departures, activity curves and inactivity alerts
-- Background mode: system tray icon, start at login and a squadron fetch every few hours
+- Background mode: system tray icon, start at login and regular fetches of every configured squadron
 
 ## Screenshots
 

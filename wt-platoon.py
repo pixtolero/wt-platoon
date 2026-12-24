@@ -318,9 +318,44 @@ def check_for_update() -> str | None:
 # Config                                                                      #
 # --------------------------------------------------------------------------- #
 
+def squadron_tags(cfg: dict) -> list[str]:
+    tags = []
+    seen = set()
+    raw = cfg.get("squadron_tags", [])
+    if not isinstance(raw, list):
+        raw = []
+    for value in [*raw, cfg.get("squadron_tag", "")]:
+        if not isinstance(value, str):
+            continue
+        tag = value.strip()
+        key = tag.casefold()
+        if tag and key not in seen:
+            tags.append(tag)
+            seen.add(key)
+    return tags
+
+
+def set_squadron_tags(cfg: dict, tags: list[str], active: str | None = None) -> None:
+    cleaned = []
+    seen = set()
+    for value in tags:
+        if not isinstance(value, str):
+            continue
+        tag = value.strip()
+        key = tag.casefold()
+        if tag and key not in seen:
+            cleaned.append(tag)
+            seen.add(key)
+    active_key = active.strip().casefold() if isinstance(active, str) else ""
+    active = next((tag for tag in cleaned if tag.casefold() == active_key),
+                  cleaned[0] if cleaned else "")
+    cfg["squadron_tags"] = cleaned
+    cfg["squadron_tag"] = active
+
+
 def load_config() -> dict:
     defaults = {
-        "squadron_tag": "", "min_rating": 500, "inactive_days": 3,
+        "squadron_tag": "", "squadron_tags": [], "min_rating": 500, "inactive_days": 3,
         "discord_webhook": "", "discord_names": False, "discord_weekly": False,
         "discord_daily": False,
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
@@ -329,13 +364,17 @@ def load_config() -> dict:
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-        return {**defaults, **saved}
+        cfg = {**defaults, **saved}
     except Exception:
-        return defaults
+        cfg = defaults.copy()
+    set_squadron_tags(cfg, squadron_tags(cfg), cfg.get("squadron_tag"))
+    return cfg
 
 
 def save_config(cfg: dict) -> None:
     try:
+        cfg = dict(cfg)
+        set_squadron_tags(cfg, squadron_tags(cfg), cfg.get("squadron_tag"))
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG_FILE.touch(mode=0o600)
         CONFIG_FILE.chmod(0o600)
@@ -789,26 +828,51 @@ def fetch_squadron(tag: str) -> dict:
     }
 
 
-def cached_squadron(tag: str, path: Path = SQUADRON_CACHE, now=None):
-    """The last fetched data for ``tag`` if it is younger than REFRESH_COOLDOWN
-    seconds, else None. Used to avoid needless requests to warthunder.com."""
+SQUADRON_CACHE_LOCK = threading.Lock()
+
+
+def _read_squadron_cache(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    if isinstance(raw.get("squadrons"), dict):
+        return raw["squadrons"]
+    if raw.get("tag"):
+        return {str(raw["tag"]).lower(): raw}
+    return {}
+
+
+def cached_squadron(tag: str, path: Path = SQUADRON_CACHE, now=None):
+    """Return fresh cached data for ``tag``, including the legacy single-tag file."""
+    if not isinstance(tag, str):
+        return None
+    with SQUADRON_CACHE_LOCK:
+        data = _read_squadron_cache(path).get(tag.lower())
+    if not isinstance(data, dict):
+        return None
+    try:
         fetched = dt.datetime.fromisoformat(data["fetched_at"])
         age = ((now or dt.datetime.now(dt.timezone.utc)) - fetched).total_seconds()
         if data["tag"].lower() == tag.lower() and 0 <= age < REFRESH_COOLDOWN:
             return data
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         pass
     return None
 
 
 def store_squadron(data: dict, path: Path = SQUADRON_CACHE) -> None:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data), encoding="utf-8")
-    except OSError:
-        pass  # the cache is only an optimisation
+    """Add or replace one squadron in the shared cache file."""
+    with SQUADRON_CACHE_LOCK:
+        cache = _read_squadron_cache(path)
+        cache[data["tag"].lower()] = data
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"squadrons": cache}), encoding="utf-8")
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- #
@@ -1109,17 +1173,62 @@ def send_discord(webhook: str, data: dict, history: list | None = None,
 
 WEEKLY_STATE = HISTORY_DB.parent / "discord_weekly.json"
 WEEKLY_INTERVAL_DAYS = 7
+SUMMARY_STATE_LOCK = threading.Lock()
 
 
-def weekly_due(today: dt.date, path: Path = WEEKLY_STATE) -> bool:
-    """True when no weekly summary was sent in the last WEEKLY_INTERVAL_DAYS days.
-    The date lives in its own file so that the settings window and the
-    background run can never overwrite each other's copy."""
+def _read_summary_state(path: Path) -> dict:
     try:
-        last = dt.date.fromisoformat(json.loads(path.read_text(encoding="utf-8"))["last"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return True
-    return (today - last).days >= WEEKLY_INTERVAL_DAYS
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _summary_last(path: Path, tag: str | None = None) -> dt.date | None:
+    with SUMMARY_STATE_LOCK:
+        raw = _read_summary_state(path)
+    if isinstance(raw.get("tags"), dict) and tag is None:
+        dates = []
+        for value in raw["tags"].values():
+            try:
+                dates.append(dt.date.fromisoformat(value))
+            except (TypeError, ValueError):
+                pass
+        return max(dates) if dates else None
+    if isinstance(raw.get("tags"), dict):
+        value = raw["tags"].get(tag.lower())
+    else:
+        value = raw.get("last")
+        if tag is not None and raw.get("tag") and str(raw["tag"]).lower() != tag.lower():
+            value = None
+    try:
+        return dt.date.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _mark_summary_sent(path: Path, tag: str, day: dt.date) -> None:
+    with SUMMARY_STATE_LOCK:
+        raw = _read_summary_state(path)
+        if not isinstance(raw.get("tags"), dict):
+            legacy = raw.get("last")
+            legacy_tag = raw.get("tag") or tag
+            raw = ({"tags": {str(legacy_tag).lower(): legacy}} if legacy
+                   else {"tags": {}})
+        raw.pop("last", None)
+        raw.pop("tag", None)
+        raw["tags"][tag.lower()] = day.isoformat()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(raw), encoding="utf-8")
+        except OSError:
+            pass
+
+
+def weekly_due(today: dt.date, path: Path = WEEKLY_STATE,
+               tag: str | None = None) -> bool:
+    last = _summary_last(path, tag)
+    return last is None or (today - last).days >= WEEKLY_INTERVAL_DAYS
 
 
 def send_weekly_if_due(cfg: dict, data: dict, history: list,
@@ -1130,15 +1239,11 @@ def send_weekly_if_due(cfg: dict, data: dict, history: list,
     if not (cfg.get("discord_weekly") and webhook and is_complete(data)):
         return False  # incomplete: try again with the next fetch
     today = dt.date.fromisoformat(data["fetched_at"][:10])
-    if not weekly_due(today, path):
+    if not weekly_due(today, path, data["tag"]):
         return False
     (sender or send_discord)(webhook, data, history, bool(cfg.get("discord_names")),
                              weekly=True)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"last": today.isoformat()}), encoding="utf-8")
-    except OSError:
-        pass
+    _mark_summary_sent(path, data["tag"], today)
     return True
 
 
@@ -1147,55 +1252,46 @@ DAILY_STATE = HISTORY_DB.parent / "discord_daily.json"
 
 def send_daily_if_due(cfg: dict, data: dict, history: list,
                       path: Path = DAILY_STATE, sender=None) -> bool:
-    """Send the summary when it is enabled and none was sent today. Returns True
-    if sent; raises ValueError (without the webhook URL) when Discord cannot be
-    reached."""
+    """Send the summary when it is enabled and none was sent today for this tag."""
     webhook = cfg.get("discord_webhook", "")
     if not (cfg.get("discord_daily") and webhook and is_complete(data)):
-        return False  # incomplete: try again with the next fetch
-    # the day on this computer: the timer runs just after local midnight, which
-    # can still be the day before in UTC
-    today = dt.datetime.fromisoformat(data["fetched_at"]).astimezone().date().isoformat()
-    try:
-        if json.loads(path.read_text(encoding="utf-8"))["last"] == today:
-            return False
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
+        return False
+    day = dt.datetime.fromisoformat(data["fetched_at"]).astimezone().date()
+    if _summary_last(path, data["tag"]) == day:
+        return False
     (sender or send_discord)(webhook, data, history, bool(cfg.get("discord_names")))
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"last": today}), encoding="utf-8")
-    except OSError:
-        pass
+    _mark_summary_sent(path, data["tag"], day)
     return True
 
 
 def run_snapshot() -> int:
-    """Headless run (``--snapshot``): record today's data and, when enabled,
-    send the Discord summaries that are due. Meant for a daily timer."""
+    """Record every configured squadron and send the summaries that are due."""
     cfg = load_config()
     set_language(cfg["language"])
-    tag = cfg["squadron_tag"]
-    if not tag:
+    tags = squadron_tags(cfg)
+    if not tags:
         print("wt-platoon: no squadron tag configured; open the app first.", file=sys.stderr)
         return 1
-    try:
-        data = cached_squadron(tag)
-        if data is None:
-            data = fetch_squadron(tag)
-            store_squadron(data)
-        saved = save_snapshot(data)
-        history = load_history(tag)
-        daily = send_daily_if_due(cfg, data, history)
-        sent = send_weekly_if_due(cfg, data, history)
-    except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
-        print(f"wt-platoon: {exc}", file=sys.stderr)
-        return 1
-    print(f"wt-platoon: {tag}: {len(data['members'])} members"
-          f"{'' if saved else ' (incomplete list, not recorded)'}"
-          f"{', daily summary sent' if daily else ''}"
-          f"{', weekly summary sent' if sent else ''}.")
-    return 0
+    failed = False
+    for tag in tags:
+        try:
+            data = cached_squadron(tag)
+            if data is None:
+                data = fetch_squadron(tag)
+                store_squadron(data)
+            saved = save_snapshot(data)
+            history = load_history(tag)
+            daily = send_daily_if_due(cfg, data, history)
+            sent = send_weekly_if_due(cfg, data, history)
+        except (ValueError, OSError, sqlite3.Error, requests.RequestException) as exc:
+            print(f"wt-platoon: {tag}: {exc}", file=sys.stderr)
+            failed = True
+            continue
+        print(f"wt-platoon: {tag}: {len(data['members'])} members"
+              f"{'' if saved else ' (incomplete list, not recorded)'}"
+              f"{', daily summary sent' if daily else ''}"
+              f"{', weekly summary sent' if sent else ''}.")
+    return 1 if failed else 0
 
 
 # --------------------------------------------------------------------------- #
@@ -1268,10 +1364,11 @@ class WelcomeDialog(Adw.Dialog):
         if not tag:
             self.tag_row.add_css_class("error")
             return
-        self.app_window.cfg["squadron_tag"] = tag
+        set_squadron_tags(self.app_window.cfg, [tag], tag)
         save_config(self.app_window.cfg)
+        self.app_window.refresh_squadron_picker()
         self.force_close()
-        self.app_window.on_refresh()
+        self.app_window.on_squadrons_changed()
 
 
 # --------------------------------------------------------------------------- #
@@ -1282,15 +1379,24 @@ class SettingsDialog(Adw.PreferencesWindow):
     def __init__(self, app_window: "MainWindow"):
         super().__init__(transient_for=app_window, modal=True)
         self.app_window = app_window
+        self.initial_tags = squadron_tags(app_window.cfg)
         self.initial_tag = app_window.cfg["squadron_tag"]
+        self._updating_rows = False
 
         page = Adw.PreferencesPage(title=tr("General"))
         group = Adw.PreferencesGroup(
             title=tr("Squadron"),
-            description=tr("Public tag used to fetch data from warthunder.com."),
+            description=tr("Public tags used to fetch data from warthunder.com."),
         )
-        self.tag_row = Adw.EntryRow(title=tr("Squadron tag"))
-        self.tag_row.set_text(app_window.cfg["squadron_tag"])
+        self.tags_row = Adw.EntryRow(title=tr("Squadron tags"))
+        self.tags_row.set_text(", ".join(self.initial_tags))
+        self.tags_row.set_show_apply_button(True)
+        self.active_row = Adw.ComboRow(title=tr("Active squadron"))
+        self.active_row.set_model(Gtk.StringList.new(self.initial_tags))
+        active_index = next((i for i, tag in enumerate(self.initial_tags)
+                             if tag.casefold() == self.initial_tag.casefold()), 0)
+        if self.initial_tags:
+            self.active_row.set_selected(active_index)
         self.min_rating = Adw.SpinRow.new_with_range(0, 10000, 50)
         self.min_rating.set_title(tr("Low personal rating threshold"))
         self.min_rating.set_subtitle(
@@ -1304,7 +1410,8 @@ class SettingsDialog(Adw.PreferencesWindow):
                "counted in the list header.")
         )
         self.inactive_days.set_value(float(app_window.cfg["inactive_days"]))
-        group.add(self.tag_row)
+        group.add(self.tags_row)
+        group.add(self.active_row)
         group.add(self.inactive_days)
         group.add(self.min_rating)
 
@@ -1421,7 +1528,8 @@ class SettingsDialog(Adw.PreferencesWindow):
         page.add(systemd_group)
         self.add(page)
 
-        self.tag_row.connect("apply", self._on_apply)
+        self.tags_row.connect("apply", self._on_apply)
+        self.active_row.connect("notify::selected", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
         self.inactive_days.connect("changed", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
@@ -1442,30 +1550,51 @@ class SettingsDialog(Adw.PreferencesWindow):
         self._on_apply()
 
     def _on_close(self, *args):
-        self._on_apply()  # keep what was typed but not validated
+        self._on_apply()
+        tags = squadron_tags(self.app_window.cfg)
         tag = self.app_window.cfg["squadron_tag"]
-        if tag.lower() != self.initial_tag.lower():
-            self.initial_tag = tag
-            self.app_window.on_tag_changed()
+        changed = ([value.casefold() for value in tags] !=
+                   [value.casefold() for value in self.initial_tags] or
+                   tag.casefold() != self.initial_tag.casefold())
+        self.initial_tags = tags
+        self.initial_tag = tag
+        if changed:
+            self.app_window.on_squadrons_changed()
         return False
 
     def _on_apply(self, *args):
+        if self._updating_rows:
+            return
         cfg = self.app_window.cfg
         before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"))
-        self.app_window.cfg["squadron_tag"] = self.tag_row.get_text().strip()
-        self.app_window.cfg["min_rating"] = int(self.min_rating.get_value())
-        self.app_window.cfg["inactive_days"] = int(self.inactive_days.get_value())
-        self.app_window.cfg["discord_webhook"] = self.discord_row.get_text().strip()
-        self.app_window.cfg["discord_names"] = self.discord_names.get_active()
-        self.app_window.cfg["discord_weekly"] = self.discord_weekly.get_active()
+        tags = [part.strip() for part in self.tags_row.get_text().split(",")
+                if part.strip()]
+        selected = self.active_row.get_selected_item()
+        selected_tag = selected.get_string() if selected else ""
+        if selected_tag.casefold() not in {tag.casefold() for tag in tags}:
+            selected_tag = cfg.get("squadron_tag", "") or ""
+        set_squadron_tags(cfg, tags, selected_tag)
+        tags = squadron_tags(cfg)
+        cfg["min_rating"] = int(self.min_rating.get_value())
+        cfg["inactive_days"] = int(self.inactive_days.get_value())
+        cfg["discord_webhook"] = self.discord_row.get_text().strip()
+        cfg["discord_names"] = self.discord_names.get_active()
+        cfg["discord_weekly"] = self.discord_weekly.get_active()
         cfg["discord_daily"] = self.discord_daily.get_active()
-        self.app_window.cfg["language"] = self.language_codes[
-            self.language_row.get_selected()]
+        cfg["language"] = self.language_codes[self.language_row.get_selected()]
         cfg["check_updates"] = self.updates_row.get_active()
         cfg["background"] = self.background_row.get_active()
         cfg["autostart"] = self.autostart_row.get_active()
         cfg["fetch_hours"] = int(self.fetch_hours.get_value())
         save_config(cfg)
+        self.app_window.refresh_squadron_picker()
+        self._updating_rows = True
+        self.active_row.set_model(Gtk.StringList.new(tags))
+        active_index = next((i for i, tag in enumerate(tags)
+                             if tag.casefold() == cfg["squadron_tag"].casefold()), 0)
+        if tags:
+            self.active_row.set_selected(active_index)
+        self._updating_rows = False
         if before[1] != cfg["autostart"]:
             try:
                 set_autostart(cfg["autostart"])
@@ -1487,9 +1616,11 @@ class MainWindow(Adw.ApplicationWindow):
         set_language(self.cfg["language"])  # before any widget text is built
         repair_autostart(self.cfg)
         self.data = None
+        self._data_by_tag = {}
         self.schedule = None
-        self._failures = 0          # failed fetches in a row
-        self._last_failure = None
+        self._failures = {}
+        self._last_failure = {}
+        self._updating_squadron_pick = False
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
 
@@ -1553,6 +1684,12 @@ class MainWindow(Adw.ApplicationWindow):
 
         for b in (btn_refresh, btn_csv, btn_prefs):
             header.pack_end(b)
+
+        self.squadron_pick = Gtk.DropDown.new_from_strings([])
+        self.squadron_pick.set_tooltip_text(tr("Squadron tag"))
+        self.squadron_pick.connect("notify::selected", self._on_squadron_picked)
+        header.pack_start(self.squadron_pick)
+        self.refresh_squadron_picker()
 
         toolbar = Adw.ToolbarView()
         toolbar.add_top_bar(header)
@@ -1816,7 +1953,7 @@ class MainWindow(Adw.ApplicationWindow):
         GLib.idle_add(self.on_refresh_schedule)
         if self.cfg.get("check_updates", True):
             threading.Thread(target=self._update_worker, daemon=True).start()
-        if self.cfg["squadron_tag"]:
+        if squadron_tags(self.cfg):
             GLib.idle_add(self.on_refresh)
         else:
             GLib.idle_add(self.show_welcome)
@@ -1892,6 +2029,36 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ---- actions ---------------------------------------------------------- #
 
+    def refresh_squadron_picker(self):
+        tags = squadron_tags(self.cfg)
+        self._updating_squadron_pick = True
+        self.squadron_pick.set_model(Gtk.StringList.new(tags))
+        active = self.cfg.get("squadron_tag", "") or ""
+        selected = next((i for i, tag in enumerate(tags)
+                         if tag.casefold() == active.casefold()), 0)
+        if tags:
+            self.squadron_pick.set_selected(selected)
+        self.squadron_pick.set_visible(bool(tags))
+        self._updating_squadron_pick = False
+
+    def _on_squadron_picked(self, *args):
+        if self._updating_squadron_pick:
+            return
+        tags = squadron_tags(self.cfg)
+        selected = self.squadron_pick.get_selected()
+        if not 0 <= selected < len(tags):
+            return
+        tag = tags[selected]
+        if tag.casefold() == (self.cfg.get("squadron_tag") or "").casefold():
+            return
+        self.cfg["squadron_tag"] = tag
+        save_config(self.cfg)
+        self.on_tag_changed()
+
+    def on_squadrons_changed(self):
+        self.refresh_squadron_picker()
+        self.on_tag_changed()
+
     def show_welcome(self):
         WelcomeDialog(self).present(self)
         return GLib.SOURCE_REMOVE
@@ -1940,7 +2107,7 @@ class MainWindow(Adw.ApplicationWindow):
     # ---- background mode ---------------------------------------------------- #
 
     def can_start_hidden(self) -> bool:
-        return bool(self.cfg.get("background") and self.cfg["squadron_tag"])
+        return bool(self.cfg.get("background") and squadron_tags(self.cfg))
 
     def apply_background(self):
         """Tray icon, periodic fetch and "keep running" follow the settings."""
@@ -1975,33 +2142,60 @@ class MainWindow(Adw.ApplicationWindow):
         return False
 
     def _on_tick(self):
-        tag = self.cfg["squadron_tag"]
         hours = float(self.cfg.get("fetch_hours", 6))
         now = dt.datetime.now(dt.timezone.utc)
-        data = self.data if self.data and self._is_current(self.data["tag"]) else None
-        if (tag and due_for_fetch(data, hours, now)
-                and retry_allowed(self._failures, self._last_failure, hours, now)):
-            threading.Thread(target=self._fetch_worker, args=(tag, True),
-                             daemon=True).start()
-            self.on_refresh_schedule()  # keeps the current week up to date
+        started = False
+        for tag in squadron_tags(self.cfg):
+            key = tag.lower()
+            data = self._data_by_tag.get(key) or cached_squadron(tag)
+            if data:
+                self._data_by_tag[key] = data
+            if (due_for_fetch(data, hours, now)
+                    and retry_allowed(self._failures.get(key, 0),
+                                      self._last_failure.get(key), hours, now)):
+                started = True
+                threading.Thread(target=self._fetch_worker, args=(tag, True),
+                                 daemon=True).start()
+        if started:
+            self.on_refresh_schedule()
         return GLib.SOURCE_CONTINUE
 
     def _is_current(self, tag: str) -> bool:
-        return tag.lower() == self.cfg["squadron_tag"].lower()
+        return tag.lower() == (self.cfg.get("squadron_tag") or "").lower()
 
     def on_tag_changed(self):
-        self._failures = 0
+        key = (self.cfg.get("squadron_tag") or "").lower()
+        self._failures.pop(key, None)
+        self._last_failure.pop(key, None)
+        self.data = self._data_by_tag.get(key)
+        self._reload_history()
+        self.refresh_squadron_picker()
+        if self.data:
+            self.refresh_rank_legend()
+            self.render_members(self.search.get_text().lower())
+            self.render_overview()
+            self.render_sre_ranking()
+            self.render_history()
+        else:
+            self.render_members("")
+            self.history_note.set_text("")
         if self.cfg["squadron_tag"]:
             self.on_refresh()
+        else:
+            self.show_welcome()
 
     def on_refresh(self, *args):
-        tag = self.cfg["squadron_tag"]
-        if not tag:
+        tags = squadron_tags(self.cfg)
+        if not tags:
             self.show_welcome()
             return GLib.SOURCE_REMOVE
-        self.banner.set_title(tr("Fetching squadron '{tag}'…", tag=tag))
+        active = self.cfg["squadron_tag"]
+        self.banner.set_title(tr("Fetching squadron '{tag}'…", tag=active))
         self.banner.set_revealed(True)
-        threading.Thread(target=self._fetch_worker, args=(tag,), daemon=True).start()
+        for tag in tags:
+            background = tag.casefold() != active.casefold()
+            threading.Thread(target=self._fetch_worker, args=(tag, background),
+                             daemon=True).start()
         return GLib.SOURCE_REMOVE
 
     def on_refresh_schedule(self, *args):
@@ -2028,7 +2222,7 @@ class MainWindow(Adw.ApplicationWindow):
         ):
             try:
                 if send(self.cfg, data, history):
-                    GLib.idle_add(self.show_toast, message)
+                    GLib.idle_add(self.show_toast, f"{message} ({data['tag']})")
             except ValueError as exc:
                 GLib.idle_add(self.show_toast, str(exc))
 
@@ -2053,10 +2247,30 @@ class MainWindow(Adw.ApplicationWindow):
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
 
+    def _record_background_data(self, data: dict):
+        try:
+            if not save_snapshot(data):
+                return
+            history = load_history(data["tag"])
+        except (OSError, sqlite3.Error) as exc:
+            print(f"Could not save history: {exc}")
+            return
+        if self.cfg.get("discord_daily") or self.cfg.get("discord_weekly"):
+            threading.Thread(target=self._summary_worker,
+                             args=(data, history), daemon=True).start()
+
     def _on_data(self, data: dict, fresh: bool = True, background: bool = False):
-        if not self._is_current(data["tag"]):  # the tag changed while fetching
+        configured = {tag.casefold() for tag in squadron_tags(self.cfg)}
+        if data["tag"].casefold() not in configured:
             return GLib.SOURCE_REMOVE
-        self._failures = 0
+        key = data["tag"].lower()
+        self._data_by_tag[key] = data
+        if not self._is_current(data["tag"]):
+            if fresh:
+                self._record_background_data(data)
+            return GLib.SOURCE_REMOVE
+        self._failures[key] = 0
+        self._last_failure.pop(key, None)
         self.banner.set_revealed(False)
         self.data = data
         note = ""
@@ -2066,7 +2280,7 @@ class MainWindow(Adw.ApplicationWindow):
         except (OSError, sqlite3.Error) as exc:
             print(f"Could not save history: {exc}")
             note = " " + tr("Could not save history.")
-        self._reload_history()  # includes today's snapshot
+        self._reload_history()
         if fresh and (self.cfg.get("discord_daily") or self.cfg.get("discord_weekly")):
             threading.Thread(target=self._summary_worker,
                              args=(data, list(self.history)), daemon=True).start()
@@ -2075,7 +2289,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.render_overview()
         self.render_sre_ranking()
         self.render_history()
-        if background:  # periodic fetch: do not move the user around
+        if background:
             return GLib.SOURCE_REMOVE
         self.view_stack.set_visible_child_name("members")
         if fresh:
@@ -2089,10 +2303,11 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str, tag: str):
+        key = tag.lower()
+        self._failures[key] = self._failures.get(key, 0) + 1
+        self._last_failure[key] = dt.datetime.now(dt.timezone.utc)
         if not self._is_current(tag):
             return GLib.SOURCE_REMOVE
-        self._failures += 1
-        self._last_failure = dt.datetime.now(dt.timezone.utc)
         self.banner.set_title(message[:150])
         self.banner.set_revealed(True)
         return GLib.SOURCE_REMOVE
