@@ -1,0 +1,29 @@
+{
+  "title": "Season Schedule for Squadron Battles (01.11 - 31.12.2026)",
+  "source_url": "https://example.test/season.rss",
+  "season_start": "2026-11-01",
+  "season_end": "2026-12-31",
+  "weeks": [
+    {
+      "num": 1,
+      "br": 14.7,
+      "start": "2026-11-01",
+      "end": "2026-11-08",
+      "tail": false
+    },
+    {
+      "num": 2,
+      "br": 12.5,
+      "start": "2026-11-09",
+      "end": "2026-11-15",
+      "tail": false
+    },
+    {
+      "num": null,
+      "br": 4.7,
+      "start": "2026-12-28",
+      "end": "2026-12-31",
+      "tail": true
+    }
+  ]
+}

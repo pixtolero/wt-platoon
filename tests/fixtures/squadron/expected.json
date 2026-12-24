@@ -1,0 +1,29 @@
+{
+  "tag": "ABC",
+  "name": "Example Squadron",
+  "members_count": 3,
+  "description": "We play SQB.\nMic required.",
+  "members": [
+    {
+      "name": "Alice",
+      "rank": "Commander",
+      "personal_rating": 1250,
+      "activity": 3960,
+      "joined": "02.10.2022"
+    },
+    {
+      "name": "Bob",
+      "rank": "Sergeant",
+      "personal_rating": 0,
+      "activity": 0,
+      "joined": "22.10.2022"
+    },
+    {
+      "name": "Carol",
+      "rank": "Private",
+      "personal_rating": 500,
+      "activity": 120,
+      "joined": "06.11.2022"
+    }
+  ]
+}
