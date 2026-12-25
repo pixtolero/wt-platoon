@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-25
+
 ### Added
 - Multiple squadrons with an active selector, per-squadron caches and background/Discord snapshots.
 - JSON history backup and restore, without configuration or Discord webhooks.
@@ -103,7 +105,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/pixtolero/wt-platoon/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/pixtolero/wt-platoon/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/pixtolero/wt-platoon/compare/v1.3.0...v1.3.1

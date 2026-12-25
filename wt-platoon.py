@@ -13,7 +13,7 @@
 # Run:  python wt-platoon.py
 
 # Single source of truth for the version (read by scripts/release.py and install.sh).
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 import sys
 
