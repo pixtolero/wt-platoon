@@ -33,6 +33,8 @@ jobs:
           git merge-base --is-ancestor HEAD origin/main
       - name: Check version, changelog and tag
         run: python scripts/release.py check --tag "$TAG"
+      - name: Test dependencies
+        run: pip install requests beautifulsoup4
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Build assets
