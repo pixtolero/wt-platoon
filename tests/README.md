@@ -21,3 +21,7 @@ These fixtures provide offline regression tests for the War Thunder squadron and
 4. Run the full suite with `python -m unittest discover -s tests -v`.
 
 The expected JSON files contain stable data only. Dynamic fields such as `fetched_at` are excluded from comparisons.
+
+## UI smoke tests
+
+`test_ui.py` exercises history dialogs, the recruitment-note dialog and keyboard callbacks with the lightweight GTK stubs. No display server or real GTK installation is required.

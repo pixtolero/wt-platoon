@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - Season calendar export (`.ics`) with weekly reminders.
 - Private local recruitment notes per member, never sent to Discord.
 - Keyboard shortcuts for refresh and CSV export, with improved button tooltips.
+- GTK dialog and keyboard callback smoke tests that run without a display server.
 
 ## [1.4.0] - 2026-12-23
 
