@@ -713,6 +713,81 @@ def export_season_report(destination: Path, data: dict, history: list[tuple],
     return destination
 
 
+def _ics_escape(value) -> str:
+    return (str(value).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+            .replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n"))
+
+
+def _ics_fold(line: str) -> list[str]:
+    parts, current = [], ""
+    for char in line:
+        if len((current + char).encode("utf-8")) > 75:
+            parts.append(current)
+            current = " " + char
+        else:
+            current += char
+    parts.append(current)
+    return parts
+
+
+def _ics_event(uid: str, summary: str, description: str, start: dt.date,
+               end: dt.date, stamp: str) -> list[str]:
+    return [
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"DTSTAMP:{stamp}",
+        f"DTSTART;VALUE=DATE:{start:%Y%m%d}",
+        f"DTEND;VALUE=DATE:{end + dt.timedelta(days=1):%Y%m%d}",
+        f"SUMMARY:{_ics_escape(summary)}",
+        f"DESCRIPTION:{_ics_escape(description)}",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        f"DESCRIPTION:{_ics_escape(summary)}",
+        "TRIGGER;VALUE=DURATION:-P1D",
+        "END:VALARM",
+        "END:VEVENT",
+    ]
+
+
+def season_ics(schedule: dict) -> str:
+    fetched = dt.datetime.fromisoformat(schedule["fetched_at"])
+    if fetched.tzinfo is None:
+        fetched = fetched.replace(tzinfo=dt.timezone.utc)
+    stamp = fetched.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    title = schedule.get("title") or "Squadron Battles"
+    lines = [
+        "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//WT-Platoon//Season//EN",
+        "CALSCALE:GREGORIAN", "METHOD:PUBLISH", f"X-WR-CALNAME:{_ics_escape(title)}",
+    ]
+    weeks = schedule.get("weeks") or []
+    if not weeks:
+        start, end = schedule["season_start"], schedule["season_end"]
+        lines += _ics_event(f"wt-platoon-season-{start}-{end}@wt-platoon.local",
+                            title, title, start, end, stamp)
+    for week in weeks:
+        if week["num"] is not None:
+            summary = tr("Week {num} — Max BR {br}", num=week["num"], br=f"{week['br']:g}")
+            suffix = f"week-{week['num']}"
+        else:
+            summary = tr("End of season — Max BR {br}", br=f"{week['br']:g}")
+            suffix = "end-of-season"
+        start, end = week["start"], week["end"]
+        uid = (f"wt-platoon-{schedule['season_start']}-{start}-{end}-{suffix}"
+               "@wt-platoon.local")
+        lines += _ics_event(uid, summary, title, start, end, stamp)
+    lines.append("END:VCALENDAR")
+    folded = [part for line in lines for part in _ics_fold(line)]
+    return "\r\n".join(folded) + "\r\n"
+
+
+def export_season_calendar(destination: Path, schedule: dict) -> Path:
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with destination.open("w", encoding="utf-8", newline="") as fh:
+        fh.write(season_ics(schedule))
+    return destination
+
+
 def recorded_days(history: list, start: dt.date) -> int:
     """Number of recorded days from ``start`` on."""
     return sum(1 for day, _ in history if day >= start)
@@ -1842,6 +1917,10 @@ class MainWindow(Adw.ApplicationWindow):
         season_report_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_export_season_report())
         )
+        calendar_action = Gtk.Button(label=tr("Export season calendar"))
+        calendar_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_export_season_calendar())
+        )
         about_action = Gtk.Button(label=tr("About WT-Platoon"))
         about_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.show_about())
@@ -1850,6 +1929,7 @@ class MainWindow(Adw.ApplicationWindow):
         prefs_box.append(export_history_action)
         prefs_box.append(import_history_action)
         prefs_box.append(season_report_action)
+        prefs_box.append(calendar_action)
         prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
         prefs_box.append(about_action)
@@ -2594,6 +2674,26 @@ class MainWindow(Adw.ApplicationWindow):
                     m["personal_rating"], m["activity"], m["joined"],
                 ])
         self.show_toast(tr("CSV exported: {path}", path=out))
+
+    def on_export_season_calendar(self, *args):
+        if not self.schedule:
+            self.show_toast(tr("Nothing to export yet."))
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title(tr("Export season calendar"))
+        dialog.set_initial_name(f"wt-platoon-season-{self.schedule['season_start']}.ics")
+        dialog.save(self, None, self._on_season_calendar_dialog)
+
+    def _on_season_calendar_dialog(self, dialog, result):
+        try:
+            file = dialog.save_finish(result)
+            destination = file.get_path() if file else None
+            if not destination:
+                return
+            out = export_season_calendar(Path(destination), self.schedule)
+            self.show_toast(tr("Season calendar exported: {path}", path=out))
+        except (GLib.Error, OSError, ValueError, sqlite3.Error) as exc:
+            self.show_toast(tr("Could not export season calendar: {error}", error=exc))
 
     def on_export_season_report(self, *args):
         if not self.data or not self.schedule:

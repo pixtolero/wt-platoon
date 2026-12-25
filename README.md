@@ -10,6 +10,7 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - History: arrivals, departures, activity curves and inactivity alerts
 - JSON backup and restore of history; configuration and Discord webhooks are never exported
 - Season report export with participation, regularity, roster changes and final ranking
+- Season calendar export (`.ics`) with weekly reminders
 - Background mode: system tray icon, start at login and regular fetches of every configured squadron
 
 ## Screenshots

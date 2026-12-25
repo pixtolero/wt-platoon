@@ -1117,3 +1117,34 @@ CATALOG["ru"].update({
     "Could not export season report: {error}":
         "Не удалось экспортировать отчёт о сезоне: {error}",
 })
+
+CATALOG["fr"].update({
+    "Export season calendar": "Exporter le calendrier de saison",
+    "Season calendar exported: {path}": "Calendrier de saison exporté : {path}",
+    "Could not export season calendar: {error}":
+        "Impossible d’exporter le calendrier de saison : {error}",
+})
+CATALOG["es"].update({
+    "Export season calendar": "Exportar calendario de temporada",
+    "Season calendar exported: {path}": "Calendario de temporada exportado: {path}",
+    "Could not export season calendar: {error}":
+        "No se pudo exportar el calendario de temporada: {error}",
+})
+CATALOG["it"].update({
+    "Export season calendar": "Esporta calendario della stagione",
+    "Season calendar exported: {path}": "Calendario della stagione esportato: {path}",
+    "Could not export season calendar: {error}":
+        "Impossibile esportare il calendario della stagione: {error}",
+})
+CATALOG["de"].update({
+    "Export season calendar": "Saisonkalender exportieren",
+    "Season calendar exported: {path}": "Saisonkalender exportiert: {path}",
+    "Could not export season calendar: {error}":
+        "Saisonkalender konnte nicht exportiert werden: {error}",
+})
+CATALOG["ru"].update({
+    "Export season calendar": "Экспорт календаря сезона",
+    "Season calendar exported: {path}": "Календарь сезона экспортирован: {path}",
+    "Could not export season calendar: {error}":
+        "Не удалось экспортировать календарь сезона: {error}",
+})

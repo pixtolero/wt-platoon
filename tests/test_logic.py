@@ -550,6 +550,31 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(cached.call_count, 2)
         self.assertEqual(save.call_count, 2)
 
+    def test_season_calendar_ics(self):
+        schedule = {
+            "title": "Season, Schedule; Test",
+            "fetched_at": "2026-10-01T10:00:00+00:00",
+            "season_start": dt.date(2026, 11, 1),
+            "season_end": dt.date(2026, 12, 31),
+            "weeks": [
+                {"num": 1, "br": 14.7, "start": dt.date(2026, 11, 1),
+                 "end": dt.date(2026, 11, 8), "tail": False},
+                {"num": None, "br": 4.7, "start": dt.date(2026, 12, 28),
+                 "end": dt.date(2026, 12, 31), "tail": True},
+            ],
+        }
+        ics = self.app.season_ics(schedule)
+        self.assertEqual(ics.count("BEGIN:VEVENT"), 2)
+        self.assertIn("DTSTART;VALUE=DATE:20261101", ics)
+        self.assertIn("DTEND;VALUE=DATE:20261109", ics)
+        self.assertIn("TRIGGER;VALUE=DURATION:-P1D", ics)
+        self.assertIn("X-WR-CALNAME:Season\\, Schedule\\; Test", ics)
+        self.assertNotIn("\n", ics.replace("\r\n", ""))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "season.ics"
+            self.assertEqual(self.app.export_season_calendar(out, schedule), out)
+            self.assertEqual(out.read_bytes(), ics.encode("utf-8"))
+
     def test_season_report(self):
         schedule = {"season_start": dt.date(2026, 11, 1),
                     "season_end": dt.date(2026, 12, 31)}
