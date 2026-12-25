@@ -550,6 +550,31 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(cached.call_count, 2)
         self.assertEqual(save.call_count, 2)
 
+    def test_season_report(self):
+        schedule = {"season_start": dt.date(2026, 11, 1),
+                    "season_end": dt.date(2026, 12, 31)}
+        data = {"tag": "T", "name": "Example", "members": [
+            member("Alice", 100, rating=900), member("Bob", 0),
+            member("Carol", 50, rating=500),
+        ]}
+        history = [
+            (dt.date(2026, 11, 1), {"Alice": stats(0), "Bob": stats(0), "Old": stats(10)}),
+            (dt.date(2026, 11, 2), {"Alice": stats(100), "Bob": stats(0), "Carol": stats(50)}),
+            (dt.date(2026, 11, 3), {"Alice": stats(100), "Carol": stats(50)}),
+        ]
+        report = self.app.build_season_report(data, history, schedule)
+        self.assertEqual(report["participants"], 2)
+        self.assertEqual(report["participation_rate"], 66.7)
+        self.assertEqual(report["regular_members"], 2)
+        self.assertEqual(report["arrivals"], ["Carol"])
+        self.assertEqual(report["departures"], ["Old"])
+        self.assertEqual([row["name"] for row in report["ranking"]], ["Alice", "Carol"])
+        self.assertEqual(report["members"][0]["active_days"], 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "season.json"
+            self.assertEqual(self.app.export_season_report(out, data, history, schedule), out)
+            self.assertEqual(json.loads(out.read_text(encoding="utf-8")), report)
+
     def test_history_backup_round_trip(self):
         first = {"tag": "PIXTO", "fetched_at": "2026-12-03T10:00:00+00:00",
                  "members_count": 2, "members": [member("Alice", 100), member("Bob", 0)]}

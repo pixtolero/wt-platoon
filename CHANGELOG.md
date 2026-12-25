@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ### Added
 - Multiple squadrons with an active selector, per-squadron caches and background/Discord snapshots.
 - JSON history backup and restore, without configuration or Discord webhooks.
+- Season report export with participation, regularity, roster changes and final ranking.
 
 ## [1.4.0] - 2026-12-23
 

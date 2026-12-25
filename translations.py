@@ -1086,3 +1086,34 @@ CATALOG["de"].update({"Refusing to overwrite the history database.":
                       "Die Historie-Datenbank wird nicht überschrieben."})
 CATALOG["ru"].update({"Refusing to overwrite the history database.":
                       "Отказ перезаписать базу данных истории."})
+
+CATALOG["fr"].update({
+    "Export season report": "Exporter le rapport de saison",
+    "Season report exported: {path}": "Rapport de saison exporté : {path}",
+    "Could not export season report: {error}":
+        "Impossible d’exporter le rapport de saison : {error}",
+})
+CATALOG["es"].update({
+    "Export season report": "Exportar informe de temporada",
+    "Season report exported: {path}": "Informe de temporada exportado: {path}",
+    "Could not export season report: {error}":
+        "No se pudo exportar el informe de temporada: {error}",
+})
+CATALOG["it"].update({
+    "Export season report": "Esporta rapporto della stagione",
+    "Season report exported: {path}": "Rapporto della stagione esportato: {path}",
+    "Could not export season report: {error}":
+        "Impossibile esportare il rapporto della stagione: {error}",
+})
+CATALOG["de"].update({
+    "Export season report": "Saisonbericht exportieren",
+    "Season report exported: {path}": "Saisonbericht exportiert: {path}",
+    "Could not export season report: {error}":
+        "Saisonbericht konnte nicht exportiert werden: {error}",
+})
+CATALOG["ru"].update({
+    "Export season report": "Экспорт отчёта о сезоне",
+    "Season report exported: {path}": "Отчёт о сезоне экспортирован: {path}",
+    "Could not export season report: {error}":
+        "Не удалось экспортировать отчёт о сезоне: {error}",
+})

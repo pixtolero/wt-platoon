@@ -659,6 +659,60 @@ def sre_ranking(members: list[dict]) -> list[tuple[int, dict]]:
     return ranking
 
 
+def build_season_report(data: dict, history: list[tuple], schedule: dict) -> dict:
+    start, end = schedule["season_start"], schedule["season_end"]
+    season_history = [(day, members) for day, members in history if start <= day <= end]
+    current = {m["name"]: m for m in data["members"]}
+    first = season_history[0][1] if season_history else {}
+    active_days = {name: 0 for name in current}
+    for _, members in season_history:
+        for name, stats in members.items():
+            if stats["activity"]:
+                active_days[name] = active_days.get(name, 0) + 1
+    participants = [m for m in data["members"]
+                    if m["activity"] or active_days.get(m["name"], 0)]
+    recorded = len(season_history)
+    threshold = max(1, recorded // 2)
+    regular = [m for m in participants if active_days.get(m["name"], 0) >= threshold]
+    arrivals = sorted(current.keys() - first.keys(), key=str.lower) if season_history else []
+    departures = sorted(first.keys() - current.keys(), key=str.lower) if season_history else []
+    ranking = [{"position": position, "name": m["name"],
+                "rating": m["personal_rating"]} for position, m in sre_ranking(data["members"])]
+    return {
+        "format": "wt-platoon-season-report",
+        "version": 1,
+        "tag": data["tag"],
+        "name": data["name"] or data["tag"],
+        "season_start": start.isoformat(),
+        "season_end": end.isoformat(),
+        "recorded_days": recorded,
+        "members_count": len(data["members"]),
+        "participants": len(participants),
+        "participation_rate": (round(100 * len(participants) / len(data["members"]), 1)
+                               if data["members"] else 0.0),
+        "regular_members": len(regular),
+        "regular_threshold_days": threshold,
+        "arrivals": arrivals,
+        "departures": departures,
+        "ranking": ranking,
+        "members": [
+            {"name": m["name"], "active_days": active_days.get(m["name"], 0),
+             "activity": m["activity"], "personal_rating": m["personal_rating"]}
+            for m in sorted(data["members"], key=lambda member: member["name"].casefold())
+        ],
+    }
+
+
+def export_season_report(destination: Path, data: dict, history: list[tuple],
+                         schedule: dict) -> Path:
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(
+        build_season_report(data, history, schedule), ensure_ascii=False, indent=2
+    ), encoding="utf-8")
+    return destination
+
+
 def recorded_days(history: list, start: dt.date) -> int:
     """Number of recorded days from ``start`` on."""
     return sum(1 for day, _ in history if day >= start)
@@ -1784,6 +1838,10 @@ class MainWindow(Adw.ApplicationWindow):
         import_history_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_import_history())
         )
+        season_report_action = Gtk.Button(label=tr("Export season report"))
+        season_report_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_export_season_report())
+        )
         about_action = Gtk.Button(label=tr("About WT-Platoon"))
         about_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.show_about())
@@ -1791,6 +1849,7 @@ class MainWindow(Adw.ApplicationWindow):
         prefs_box.append(inactive_action)
         prefs_box.append(export_history_action)
         prefs_box.append(import_history_action)
+        prefs_box.append(season_report_action)
         prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
         prefs_box.append(about_action)
@@ -2535,6 +2594,30 @@ class MainWindow(Adw.ApplicationWindow):
                     m["personal_rating"], m["activity"], m["joined"],
                 ])
         self.show_toast(tr("CSV exported: {path}", path=out))
+
+    def on_export_season_report(self, *args):
+        if not self.data or not self.schedule:
+            self.show_toast(tr("Nothing to export yet."))
+            return
+        dialog = Gtk.FileDialog()
+        dialog.set_title(tr("Export season report"))
+        dialog.set_initial_name(
+            f"wt-platoon-season-{self.data['tag']}-{self.schedule['season_start']}.json"
+        )
+        dialog.save(self, None, self._on_season_report_dialog)
+
+    def _on_season_report_dialog(self, dialog, result):
+        try:
+            file = dialog.save_finish(result)
+            destination = file.get_path() if file else None
+            if not destination:
+                return
+            out = export_season_report(
+                Path(destination), self.data, self.history, self.schedule
+            )
+            self.show_toast(tr("Season report exported: {path}", path=out))
+        except (GLib.Error, OSError, ValueError, sqlite3.Error) as exc:
+            self.show_toast(tr("Could not export season report: {error}", error=exc))
 
     def on_export_history(self, *args):
         dialog = Gtk.FileDialog()
