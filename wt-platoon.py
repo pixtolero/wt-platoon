@@ -40,6 +40,8 @@ from bs4 import BeautifulSoup
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from translations import LANGUAGES, N_, month_names, set_language, tr  # noqa: E402
 from tray import Tray  # noqa: E402
+from wtvector import (WTVectorClient, parse_schedule as parse_wtvector_schedule,
+                      record_boards as wtvector_record_boards)  # noqa: E402
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -362,6 +364,7 @@ def load_config() -> dict:
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
         "check_updates": True,
+        "wtvector_enabled": False,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -722,7 +725,7 @@ def build_season_report(data: dict, history: list[tuple], schedule: dict) -> dic
     departures = sorted(first.keys() - current.keys(), key=str.lower) if season_history else []
     ranking = [{"position": position, "name": m["name"],
                 "rating": m["personal_rating"]} for position, m in sre_ranking(data["members"])]
-    return {
+    report = {
         "format": "wt-platoon-season-report",
         "version": 1,
         "tag": data["tag"],
@@ -745,6 +748,19 @@ def build_season_report(data: dict, history: list[tuple], schedule: dict) -> dic
             for m in sorted(data["members"], key=lambda member: member["name"].casefold())
         ],
     }
+    vector = data.get("wtvector") or {}
+    if vector.get("clan"):
+        report["wtvector"] = {
+            "clan": vector["clan"],
+            "records": vector.get("records") or [],
+        }
+    if schedule.get("source") == "wtvector":
+        report["calendar"] = {
+            "source": "wtvector",
+            "current_week": schedule.get("current_week"),
+            "sessions": schedule.get("sessions") or [],
+        }
+    return report
 
 
 def export_season_report(destination: Path, data: dict, history: list[tuple],
@@ -793,6 +809,32 @@ def _ics_event(uid: str, summary: str, description: str, start: dt.date,
     ]
 
 
+def _ics_timestamp(value: str) -> str:
+    parsed = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _ics_timed_event(uid: str, summary: str, description: str, start: str,
+                     end: str, stamp: str, reminder: str = "-P1D") -> list[str]:
+    return [
+        "BEGIN:VEVENT",
+        f"UID:{uid}",
+        f"DTSTAMP:{stamp}",
+        f"DTSTART:{_ics_timestamp(start)}",
+        f"DTEND:{_ics_timestamp(end)}",
+        f"SUMMARY:{_ics_escape(summary)}",
+        f"DESCRIPTION:{_ics_escape(description)}",
+        "BEGIN:VALARM",
+        "ACTION:DISPLAY",
+        f"DESCRIPTION:{_ics_escape(summary)}",
+        f"TRIGGER;VALUE=DURATION:{reminder}",
+        "END:VALARM",
+        "END:VEVENT",
+    ]
+
+
 def season_ics(schedule: dict) -> str:
     fetched = dt.datetime.fromisoformat(schedule["fetched_at"])
     if fetched.tzinfo is None:
@@ -818,7 +860,22 @@ def season_ics(schedule: dict) -> str:
         start, end = week["start"], week["end"]
         uid = (f"wt-platoon-{schedule['season_start']}-{start}-{end}-{suffix}"
                "@wt-platoon.local")
-        lines += _ics_event(uid, summary, title, start, end, stamp)
+        if week.get("starts_at") and week.get("ends_at"):
+            lines += _ics_timed_event(
+                uid, summary, title, week["starts_at"], week["ends_at"], stamp)
+        else:
+            lines += _ics_event(uid, summary, title, start, end, stamp)
+    for index, session in enumerate(schedule.get("sessions") or []):
+        start_at = session.get("startsAt")
+        end_at = session.get("endsAt")
+        if not start_at or not end_at:
+            continue
+        region = session.get("region") or ""
+        summary = f"{title} — {region}" if region else title
+        uid_part = re.sub(r"[^A-Za-z0-9]+", "-", f"{start_at}-{region}").strip("-")
+        lines += _ics_timed_event(
+            f"wt-platoon-session-{index}-{uid_part}@wt-platoon.local",
+            summary, title, start_at, end_at, stamp, reminder="-PT1H")
     lines.append("END:VCALENDAR")
     folded = [part for line in lines for part in _ics_fold(line)]
     return "\r\n".join(folded) + "\r\n"
@@ -1153,6 +1210,39 @@ def store_squadron(data: dict, path: Path = SQUADRON_CACHE) -> None:
             pass
 
 
+def enrich_with_wtvector(data: dict, cfg: dict, client: WTVectorClient | None = None) -> dict:
+    """Add optional public WTVector data without changing the saved snapshot."""
+    result = dict(data)
+    result.pop("wtvector", None)
+    result.pop("wtvector_error", None)
+    if not cfg.get("wtvector_enabled"):
+        return result
+    client = client or WTVectorClient()
+    vector = {
+        "clan": None,
+        "clan_leaders": [],
+        "records": [],
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+    }
+    errors = []
+    try:
+        vector["clan"] = client.get_squadron(data["tag"])
+    except Exception as exc:
+        errors.append(str(exc))
+    try:
+        vector["clan_leaders"] = client.get_clan_leaderboard()
+    except Exception as exc:
+        errors.append(str(exc))
+    try:
+        vector["records"] = wtvector_record_boards(client.get_records())
+    except Exception as exc:
+        errors.append(str(exc))
+    if errors:
+        vector["error"] = "; ".join(errors)
+    result["wtvector"] = vector
+    return result
+
+
 # --------------------------------------------------------------------------- #
 # Squadron Battles season schedule (forum.warthunder.com RSS)                 #
 # --------------------------------------------------------------------------- #
@@ -1281,11 +1371,27 @@ def fetch_file_schedule() -> dict:
     return parse_season_file(resp.json())
 
 
-def fetch_season_schedule(today: dt.date | None = None) -> dict:
-    """The forum schedule while its season is running. When the forum fails or
-    only has an ended season, the file on GitHub is used. ``source`` and
-    ``forum_failed`` tell the interface which alert to show."""
+def fetch_wtvector_schedule(client: WTVectorClient | None = None) -> dict:
+    client = client or WTVectorClient()
+    return parse_wtvector_schedule(client.get_schedule())
+
+
+def fetch_season_schedule(today: dt.date | None = None, use_wtvector: bool = False,
+                          client: WTVectorClient | None = None) -> dict:
+    """Load the schedule, optionally preferring public WTVector data.
+
+    The forum and GitHub file remain the fallback when WTVector is disabled,
+    unavailable, or still calculating.
+    """
     today = today or dt.date.today()
+    vector = None
+    if use_wtvector:
+        try:
+            vector = fetch_wtvector_schedule(client)
+            if vector["season_end"] >= today:
+                return vector
+        except Exception as exc:
+            print(f"Could not read the season schedule from WTVector: {exc}")
     forum = None
     try:
         forum = {**fetch_forum_schedule(), "source": "forum", "forum_failed": False}
@@ -1296,12 +1402,16 @@ def fetch_season_schedule(today: dt.date | None = None) -> dict:
     try:
         saved = fetch_file_schedule()
     except (requests.RequestException, ValueError) as exc:
+        if vector is not None:
+            return vector
         if forum:
             return forum
         print(f"Could not read the season file: {exc}")
         raise ValueError(tr("War Thunder forum and GitHub file unavailable.")) from None
     if forum and saved["season_end"] <= forum["season_end"]:
         return forum
+    if vector is not None and saved["season_end"] < vector["season_end"]:
+        return vector
     return {**saved, "source": "file", "forum_failed": forum is None}
 
 
@@ -1389,6 +1499,22 @@ def build_discord_payload(data: dict, history: list | None = None,
     ratings = [m["personal_rating"] for m in members if m["personal_rating"]]
     if ratings:  # personal rating only counts during SRE
         fields.append((tr("Avg SRE rating"), f"{sum(ratings) / len(ratings):,.0f}"))
+
+    vector = data.get("wtvector") or {}
+    clan = vector.get("clan")
+    if clan:
+        fields.extend([
+            (f"WTVector · {tr('Rating')}", f"{clan['rating']:,}"),
+            (f"WTVector · {tr('Battles')}", f"{clan['battles']:,}"),
+            (f"WTVector · {tr('Wins')}", f"{clan['wins']:,}"),
+            (f"WTVector · {tr('Win rate')}", f"{clan['win_rate']:.1f} %"),
+            (f"WTVector · {tr('Members')}", str(clan["players"])),
+        ])
+        if clan.get("rank"):
+            fields.append((
+                f"WTVector · {tr('Rank')}",
+                f"{clan['rank']}/{clan['clans_count']}",
+            ))
 
     embeds = [{
         "title": (data["name"] or data["tag"])[:256],
@@ -1551,12 +1677,14 @@ def run_snapshot() -> int:
         print("wt-platoon: no squadron tag configured; open the app first.", file=sys.stderr)
         return 1
     failed = False
+    wtvector_client = WTVectorClient()
     for tag in tags:
         try:
             data = cached_squadron(tag)
             if data is None:
                 data = fetch_squadron(tag)
                 store_squadron(data)
+            data = enrich_with_wtvector(data, cfg, wtvector_client)
             saved = save_snapshot(data)
             history = load_history(tag)
             daily = send_daily_if_due(cfg, data, history)
@@ -1693,6 +1821,20 @@ class SettingsDialog(Adw.PreferencesWindow):
         group.add(self.inactive_days)
         group.add(self.min_rating)
 
+        wtvector_group = Adw.PreferencesGroup(
+            title=tr("WTVector (optional)"),
+            description=tr(
+                "Uses public WTVector data for the squadron dashboard, records and "
+                "calendar. No API key is required; web sources remain the fallback."
+            ),
+        )
+        self.wtvector_row = Adw.SwitchRow(
+            title=tr("Use WTVector public data"),
+            subtitle=tr("Dashboard, public records and timestamped SQB sessions."),
+        )
+        self.wtvector_row.set_active(bool(app_window.cfg.get("wtvector_enabled")))
+        wtvector_group.add(self.wtvector_row)
+
         discord_group = Adw.PreferencesGroup(
             title=tr("Discord (optional)"),
             description=tr(
@@ -1800,6 +1942,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         background_group.add(self.fetch_hours)
 
         page.add(group)
+        page.add(wtvector_group)
         page.add(background_group)
         page.add(language_group)
         page.add(discord_group)
@@ -1810,6 +1953,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         self.active_row.connect("notify::selected", self._on_apply)
         self.min_rating.connect("changed", self._on_apply)
         self.inactive_days.connect("changed", self._on_apply)
+        self.wtvector_row.connect("notify::active", self._on_apply)
         self.language_row.connect("notify::selected", self._on_apply)
         self.discord_names.connect("notify::active", self._on_apply)
         self.discord_daily.connect("notify::active", self._on_apply)
@@ -1845,6 +1989,7 @@ class SettingsDialog(Adw.PreferencesWindow):
             return
         cfg = self.app_window.cfg
         before = (cfg.get("background"), cfg.get("autostart"), cfg.get("fetch_hours"))
+        wtvector_before = bool(cfg.get("wtvector_enabled", False))
         tags = [part.strip() for part in self.tags_row.get_text().split(",")
                 if part.strip()]
         selected = self.active_row.get_selected_item()
@@ -1855,6 +2000,7 @@ class SettingsDialog(Adw.PreferencesWindow):
         tags = squadron_tags(cfg)
         cfg["min_rating"] = int(self.min_rating.get_value())
         cfg["inactive_days"] = int(self.inactive_days.get_value())
+        cfg["wtvector_enabled"] = self.wtvector_row.get_active()
         cfg["discord_webhook"] = self.discord_row.get_text().strip()
         cfg["discord_names"] = self.discord_names.get_active()
         cfg["discord_weekly"] = self.discord_weekly.get_active()
@@ -1881,6 +2027,10 @@ class SettingsDialog(Adw.PreferencesWindow):
                     "Could not change the start at login setting: {error}", error=exc))
         if before[0] != cfg["background"] or before[2] != cfg["fetch_hours"]:
             self.app_window.apply_background()
+        if wtvector_before != cfg["wtvector_enabled"]:
+            self.app_window.render_wtvector()
+            self.app_window.on_refresh()
+            self.app_window.on_refresh_schedule()
 
 
 class NoteDialog(Adw.Dialog):
@@ -1936,6 +2086,7 @@ class MainWindow(Adw.ApplicationWindow):
         repair_autostart(self.cfg)
         self.data = None
         self._data_by_tag = {}
+        self.wtvector_client = WTVectorClient()
         self.notes = {}
         self.schedule = None
         self._failures = {}
@@ -2151,6 +2302,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.sre_updated = Gtk.Label(xalign=0.0)
         self.sre_updated.set_css_classes(["dim-label", "caption"])
         self.sre_updated.set_xalign(0)
+        self.sre_sessions = Gtk.Label(xalign=0.0, wrap=True)
+        self.sre_sessions.set_css_classes(["dim-label", "caption"])
+        self.sre_sessions.set_visible(False)
 
         self.sre_stats_box = Gtk.Box(
             orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True
@@ -2188,6 +2342,7 @@ class MainWindow(Adw.ApplicationWindow):
         sre_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         sre_inner.append(self.sre_title)
         sre_inner.append(self.sre_updated)
+        sre_inner.append(self.sre_sessions)
         sre_inner.append(self.sre_stats_box)
         sre_inner.append(progress_box)
         sre_inner.append(self.sre_ranking_box)
@@ -2263,6 +2418,36 @@ class MainWindow(Adw.ApplicationWindow):
             Adw.Clamp(child=history_inner, tightening_threshold=640))
         history_scroll = Gtk.ScrolledWindow(child=history_page, vexpand=True)
 
+        self.wtv_title = Gtk.Label(xalign=0.0)
+        self.wtv_title.set_css_classes(["title-2"])
+        self.wtv_status = Gtk.Label(xalign=0.0, wrap=True)
+        self.wtv_status.set_css_classes(["dim-label", "caption"])
+        self.wtv_stats_box = Gtk.Box(
+            orientation=Gtk.Orientation.HORIZONTAL, spacing=12, homogeneous=True)
+        self.wtv_clans_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.wtv_clans_list.set_css_classes(["boxed-list"])
+        self.wtv_records_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        self.wtv_records_list.set_css_classes(["boxed-list"])
+        wtv_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        wtv_inner.append(self.wtv_title)
+        wtv_inner.append(self.wtv_status)
+        wtv_inner.append(self.wtv_stats_box)
+        clans_heading = Gtk.Label(label=tr("Clan leaderboard"), xalign=0.0)
+        clans_heading.set_css_classes(["heading"])
+        wtv_inner.append(clans_heading)
+        wtv_inner.append(self.wtv_clans_list)
+        records_heading = Gtk.Label(label=tr("Records"), xalign=0.0)
+        records_heading.set_css_classes(["heading"])
+        wtv_inner.append(records_heading)
+        wtv_inner.append(self.wtv_records_list)
+        wtv_clamp = Adw.Clamp(child=wtv_inner, tightening_threshold=640)
+        wtv_page = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL,
+            margin_top=18, margin_bottom=24, margin_start=12, margin_end=12,
+        )
+        wtv_page.append(wtv_clamp)
+        wtv_scroll = Gtk.ScrolledWindow(child=wtv_page, vexpand=True)
+
         self.view_stack.add_titled_with_icon(
             members_scroll, "members", tr("Members"),
             icon_name="system-users-symbolic",
@@ -2280,6 +2465,10 @@ class MainWindow(Adw.ApplicationWindow):
             history_scroll, "history", tr("History"),
             icon_name="document-open-recent-symbolic",
         )
+        self.view_stack.add_titled_with_icon(
+            wtv_scroll, "wtvector", "WTVector",
+            icon_name="network-server-symbolic",
+        )
 
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         content.append(self.update_banner)
@@ -2295,6 +2484,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._timer = 0
         self.connect("close-request", self._on_close_request)
         self.apply_background()
+        self.render_wtvector()
 
         # startup behaviour:
         #  - season schedule fetched unconditionally
@@ -2537,10 +2727,12 @@ class MainWindow(Adw.ApplicationWindow):
             self.refresh_rank_legend()
             self.render_members(self.search.get_text().lower())
             self.render_overview()
+            self.render_wtvector()
             self.render_sre_ranking()
             self.render_history()
         else:
             self.render_members("")
+            self.render_wtvector()
             self.history_note.set_text("")
         if self.cfg["squadron_tag"]:
             self.on_refresh()
@@ -2574,6 +2766,7 @@ class MainWindow(Adw.ApplicationWindow):
             if fresh:
                 data = fetch_squadron(tag)
                 store_squadron(data)
+            data = enrich_with_wtvector(data, self.cfg, self.wtvector_client)
             GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc), tag)
@@ -2605,7 +2798,10 @@ class MainWindow(Adw.ApplicationWindow):
 
     def _fetch_schedule_worker(self):
         try:
-            sched = fetch_season_schedule()
+            sched = fetch_season_schedule(
+                use_wtvector=self.cfg.get("wtvector_enabled", False),
+                client=self.wtvector_client,
+            )
             GLib.idle_add(self._on_schedule, sched)
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
@@ -2651,6 +2847,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.refresh_rank_legend()
         self.render_members(self.search.get_text().lower())
         self.render_overview()
+        self.render_wtvector()
         self.render_sre_ranking()
         self.render_history()
         if background:
@@ -3006,6 +3203,82 @@ class MainWindow(Adw.ApplicationWindow):
         card.set_child(inner)
         return card
 
+    def render_wtvector(self):
+        child = self.wtv_stats_box.get_first_child()
+        while child:
+            self.wtv_stats_box.remove(child)
+            child = self.wtv_stats_box.get_first_child()
+        for listbox in (self.wtv_clans_list, self.wtv_records_list):
+            child = listbox.get_first_child()
+            while child:
+                listbox.remove(child)
+                child = listbox.get_first_child()
+
+        if not self.data or not self.cfg.get("wtvector_enabled"):
+            self.wtv_title.set_text("WTVector")
+            self.wtv_status.set_text(tr("No data yet"))
+            return
+
+        vector = self.data.get("wtvector") or {}
+        clan = vector.get("clan")
+        self.wtv_title.set_text(clan["tag"] if clan else self.data["tag"])
+        if vector.get("error"):
+            status = tr(
+                "Could not load WTVector data: {error}", error=vector["error"])
+        elif clan:
+            status = tr(
+                "From WTVector · updated {date}",
+                date=self._fmt_datetime(vector["fetched_at"]),
+            )
+        else:
+            status = tr("No data yet")
+        if clan and clan.get("rank"):
+            status += (
+                f" · {tr('Rank')} {clan['rank']}/{clan['clans_count']}")
+        self.wtv_status.set_text(status)
+
+        if clan:
+            stats = [
+                (f"{clan['rating']:,}", tr("Rating")),
+                (f"{clan['battles']:,}", tr("Battles")),
+                (f"{clan['wins']:,}", tr("Wins")),
+                (f"{clan['win_rate']:.1f} %", tr("Win rate")),
+                (str(clan["players"]), tr("Members")),
+            ]
+            for value, caption in stats:
+                self.wtv_stats_box.append(self._stat_card(value, caption))
+
+        for leader in vector.get("clan_leaders") or []:
+            row = Adw.ActionRow(
+                use_markup=False,
+                title=f"{leader['rank']}. {leader['tag']}",
+                subtitle=(
+                    f"{leader['rating']:,} · {leader['battles']:,} "
+                    f"{tr('Battles')}"
+                ),
+            )
+            self.wtv_clans_list.append(row)
+
+        board_labels = {
+            "rating": tr("Rating"),
+            "winRate": tr("Win rate"),
+            "kd": "K/D",
+            "sr": "SR",
+        }
+        for board in vector.get("records") or []:
+            self.wtv_records_list.append(Adw.ActionRow(
+                title=board_labels.get(board["key"], board["key"])))
+            for position, entry in enumerate(board.get("entries") or [], 1):
+                row = Adw.ActionRow(
+                    use_markup=False,
+                    title=f"{position}. {entry['name']}",
+                    subtitle=(
+                        f"{entry['value']:,.1f} · {entry['battles']:,} "
+                        f"{tr('Battles')}"
+                    ),
+                )
+                self.wtv_records_list.append(row)
+
     def render_overview(self):
         d = self.data
         members = d["members"]
@@ -3242,10 +3515,14 @@ class MainWindow(Adw.ApplicationWindow):
         days_left = max((s["season_end"] - today).days, 0)
 
         current = None
-        for w in s["weeks"]:
-            if w["start"] <= today <= w["end"]:
-                current = w
-                break
+        if s.get("current_week") is not None:
+            current = next(
+                (w for w in s["weeks"] if w["num"] == s["current_week"]), None)
+        if current is None:
+            for w in s["weeks"]:
+                if w["start"] <= today <= w["end"]:
+                    current = w
+                    break
         if current is None and today > s["season_end"]:
             status = tr("Season ended")
         elif current is None and today < s["season_start"]:
@@ -3255,10 +3532,33 @@ class MainWindow(Adw.ApplicationWindow):
 
         self.sre_title.set_text(s["title"])
         updated = self._fmt_datetime(s["fetched_at"])
-        self.sre_updated.set_text(
-            tr("From GitHub · updated {date}", date=updated) if s["source"] == "file"
-            else tr("From forum.warthunder.com · updated {date}", date=updated)
-        )
+        if s["source"] == "file":
+            self.sre_updated.set_text(
+                tr("From GitHub · updated {date}", date=updated))
+        elif s["source"] == "wtvector":
+            self.sre_updated.set_text(
+                tr("From WTVector · updated {date}", date=updated))
+        else:
+            self.sre_updated.set_text(
+                tr("From forum.warthunder.com · updated {date}", date=updated))
+
+        sessions = s.get("sessions") or []
+        if sessions:
+            lines = [tr("Sessions")]
+            for session in sessions:
+                start = session.get("startsAt")
+                end = session.get("endsAt")
+                if not start or not end:
+                    continue
+                region = session.get("region") or ""
+                lines.append(
+                    f"{region}: {self._fmt_datetime(start)} — "
+                    f"{self._fmt_datetime(end)}")
+            self.sre_sessions.set_text("\n".join(lines))
+            self.sre_sessions.set_visible(True)
+        else:
+            self.sre_sessions.set_text("")
+            self.sre_sessions.set_visible(False)
 
         # stat cards: start, end, days left / current max BR
         child = self.sre_stats_box.get_first_child()
@@ -3308,11 +3608,17 @@ class MainWindow(Adw.ApplicationWindow):
                              num=w["num"], br=f"{w['br']:g}")
             else:
                 heading = tr("End of season — Max BR {br}", br=f"{w['br']:g}")
-            dates = (
-                f"{fmt_day_month_abbr(w['start'])} — {fmt_day_abbr(w['end'])}"
-            )
+            if w.get("starts_at") and w.get("ends_at"):
+                dates = (
+                    f"{self._fmt_datetime(w['starts_at'])} — "
+                    f"{self._fmt_datetime(w['ends_at'])}"
+                )
+            else:
+                dates = (
+                    f"{fmt_day_month_abbr(w['start'])} — {fmt_day_abbr(w['end'])}"
+                )
             row = Adw.ActionRow(title=heading, subtitle=dates)
-            today_in = w["start"] <= today <= w["end"]
+            today_in = current is w or w["start"] <= today <= w["end"]
             if today_in:
                 row.add_css_class("sre-current")
                 icon = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")

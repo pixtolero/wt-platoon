@@ -30,7 +30,8 @@ case "${1:-}" in
         rm -f "$UNIT_DIR/wt-platoon-snapshot.timer" "$UNIT_DIR/wt-platoon-snapshot.service"
         systemctl --user daemon-reload 2>/dev/null || true
         rm -f "$BIN" "$DESKTOP" "$ICON" "$SYMBOLIC" "$AUTOSTART" \
-            "$APP_DIR/wt-platoon.py" "$APP_DIR/translations.py" "$APP_DIR/tray.py"
+            "$APP_DIR/wt-platoon.py" "$APP_DIR/translations.py" "$APP_DIR/tray.py" \
+            "$APP_DIR/wtvector.py"
         rmdir "$APP_DIR" 2>/dev/null || true
         refresh
         echo "WT-Platoon removed."
@@ -80,6 +81,7 @@ fi
 install -Dm755 "$SRC/wt-platoon.py" "$APP_DIR/wt-platoon.py"
 install -Dm644 "$SRC/translations.py" "$APP_DIR/translations.py"
 install -Dm644 "$SRC/tray.py" "$APP_DIR/tray.py"
+install -Dm644 "$SRC/wtvector.py" "$APP_DIR/wtvector.py"
 install -Dm644 "$SRC/data/icons/hicolor/symbolic/apps/$APP_ID-symbolic.svg" "$SYMBOLIC"
 install -Dm644 "$SRC/data/$APP_ID.svg" "$ICON"
 mkdir -p "$(dirname "$BIN")" "$(dirname "$DESKTOP")"

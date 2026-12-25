@@ -19,7 +19,7 @@ ICONDIR ?= $(DATADIR)/icons/hicolor
 UNITDIR ?= $(PREFIX)/lib/systemd/user
 
 APP_ID := io.github.pixtolero.WTPlatoon
-SOURCES := wt-platoon.py translations.py tray.py
+SOURCES := wt-platoon.py translations.py tray.py wtvector.py
 UNITS := data/wt-platoon-snapshot.service data/wt-platoon-snapshot.timer
 
 VERSION := $(shell sed -n 's/^__version__ = "\(.*\)"/\1/p' wt-platoon.py | head -n 1)
@@ -42,6 +42,7 @@ install: $(SOURCES)
 	install -m755 wt-platoon.py $(DESTDIR)$(APPDIR)/wt-platoon.py
 	install -m644 translations.py $(DESTDIR)$(APPDIR)/translations.py
 	install -m644 tray.py $(DESTDIR)$(APPDIR)/tray.py
+	install -m644 wtvector.py $(DESTDIR)$(APPDIR)/wtvector.py
 	ln -sf ../share/wt-platoon/wt-platoon.py $(DESTDIR)$(BINDIR)/wt-platoon
 	install -m644 data/$(APP_ID).desktop $(DESTDIR)$(DESKTOPDIR)/$(APP_ID).desktop
 	install -m644 data/$(APP_ID).svg \
