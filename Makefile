@@ -19,7 +19,7 @@ ICONDIR ?= $(DATADIR)/icons/hicolor
 UNITDIR ?= $(PREFIX)/lib/systemd/user
 
 APP_ID := io.github.pixtolero.WTPlatoon
-SOURCES := wt-platoon.py translations.py tray.py
+SOURCES := wt-platoon.py translations.py tray.py wtapi.py
 UNITS := data/wt-platoon-snapshot.service data/wt-platoon-snapshot.timer
 
 VERSION := $(shell sed -n 's/^__version__ = "\(.*\)"/\1/p' wt-platoon.py | head -n 1)

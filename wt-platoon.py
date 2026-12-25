@@ -40,6 +40,7 @@ from bs4 import BeautifulSoup
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from translations import LANGUAGES, N_, month_names, set_language, tr  # noqa: E402
 from tray import Tray  # noqa: E402
+from wtapi import WTApiClient, WTApiError  # noqa: E402
 
 import gi
 gi.require_version("Gtk", "4.0")
@@ -362,6 +363,7 @@ def load_config() -> dict:
         "sort_by": "activity", "sort_reverse": False, "language": "auto",
         "background": False, "autostart": False, "fetch_hours": 6,
         "check_updates": True,
+        "wtapi_key": "", "wtapi_enabled": False,
     }
     try:
         saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
@@ -1071,7 +1073,7 @@ def _parse_description(soup: BeautifulSoup) -> str:
     return ""  # no known end marker: better nothing than the whole page
 
 
-def fetch_squadron(tag: str) -> dict:
+def _fetch_squadron_web(tag: str) -> dict:
     """Fetch and parse the public claninfo page for a squadron tag."""
     url = f"https://warthunder.com/en/community/claninfo/{quote(tag)}"
     resp = requests.get(url, headers=UA, timeout=30)
@@ -1104,6 +1106,44 @@ def fetch_squadron(tag: str) -> dict:
         "members": members,
         "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
     }
+
+
+def _fetch_squadron_wtapi(tag: str, api_key: str) -> dict:
+    """Fetch squadron data from the Spectra WTApi."""
+    client = WTApiClient(api_key=api_key)
+    raw = client.get_clan(tag=tag)
+    members = raw.get("members") or raw.get("players") or []
+    normalized = []
+    for m in members:
+        normalized.append({
+            "name": m.get("name") or m.get("nick") or m.get("playerName", ""),
+            "rank": m.get("rank") or m.get("role") or "Private",
+            "personal_rating": m.get("personalRating") or m.get("rating") or 0,
+            "activity": m.get("activity") or m.get("battles") or 0,
+            "joined": m.get("joined") or m.get("joinDate") or "",
+            "uid": str(m.get("uid") or m.get("userId") or ""),
+        })
+    return {
+        "tag": tag,
+        "name": raw.get("name") or raw.get("fullName") or tag,
+        "members_count": raw.get("membersCount") or len(normalized),
+        "description": raw.get("description") or raw.get("motto") or "",
+        "members": normalized,
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+        "source": "wtapi",
+    }
+
+
+def fetch_squadron(tag: str, cfg: dict | None = None) -> dict:
+    """Fetch squadron data, via WTApi when enabled, else web scraping."""
+    cfg = cfg or load_config()
+    if cfg.get("wtapi_enabled") and cfg.get("wtapi_key"):
+        try:
+            return _fetch_squadron_wtapi(tag, cfg["wtapi_key"])
+        except WTApiError:
+            # fall back to web scraping on API failure
+            pass
+    return _fetch_squadron_web(tag)
 
 
 SQUADRON_CACHE_LOCK = threading.Lock()
@@ -1151,6 +1191,82 @@ def store_squadron(data: dict, path: Path = SQUADRON_CACHE) -> None:
             path.write_text(json.dumps({"squadrons": cache}), encoding="utf-8")
         except OSError:
             pass
+
+
+# --------------------------------------------------------------------------- #
+# Spectra WTApi helpers (online status, heatmap, replays)                     #
+# --------------------------------------------------------------------------- #
+
+def _wtapi_client(cfg: dict) -> WTApiClient | None:
+    """Return a WTApiClient when WTApi is enabled and a key is set."""
+    if cfg.get("wtapi_enabled") and cfg.get("wtapi_key"):
+        return WTApiClient(api_key=cfg["wtapi_key"])
+    return None
+
+
+def fetch_online_status(members: list[dict], cfg: dict) -> dict:
+    """Return {name: bool online} for members that have a uid.
+
+    Uses the WTApi /v1/game/online endpoint (max 10 UIDs per call).
+    Returns an empty dict when WTApi is not configured.
+    """
+    client = _wtapi_client(cfg)
+    if client is None:
+        return {}
+    uids = [m["uid"] for m in members if m.get("uid")]
+    result = {}
+    for i in range(0, len(uids), 10):
+        batch = uids[i:i + 10]
+        try:
+            status = client.get_online(batch)
+        except WTApiError:
+            continue
+        for m in members:
+            uid = str(m.get("uid", ""))
+            if uid in batch and uid in status:
+                result[m["name"]] = bool(status[uid])
+    return result
+
+
+def fetch_heatmap(decimal_id: int, cfg: dict, player_uid: str = "") -> bytes | None:
+    """Render a battle heatmap via WTApi. Returns WebP bytes or None."""
+    client = _wtapi_client(cfg)
+    if client is None:
+        return None
+    config = {
+        "decimal_id": decimal_id,
+        "map_type": "auto",
+        "resize_to": 1080,
+        "draw_kill_lines": True,
+        "draw_skulls": True,
+        "draw_cap_point": True,
+    }
+    if player_uid:
+        config["player_configs"] = {
+            player_uid: {"color": "#FFFF00", "path_width": 3}
+        }
+    try:
+        return client.render_heatmap(config)
+    except WTApiError:
+        return None
+
+
+def search_replays(clan_tag: str = "", player_name: str = "",
+                   count: int = 8, cfg: dict | None = None) -> bytes | None:
+    """Search replays via WTApi. Returns the raw msgpack response or None."""
+    client = _wtapi_client(cfg or load_config())
+    if client is None:
+        return None
+    filters = {"count": count}
+    if clan_tag:
+        filters["clanTag"] = clan_tag
+    if player_name:
+        filters["playerName"] = player_name
+    try:
+        resp = client.search_replays(filters)
+        return resp.content if resp.status_code == 200 else None
+    except WTApiError:
+        return None
 
 
 # --------------------------------------------------------------------------- #
@@ -1555,7 +1671,7 @@ def run_snapshot() -> int:
         try:
             data = cached_squadron(tag)
             if data is None:
-                data = fetch_squadron(tag)
+                data = fetch_squadron(tag, cfg)
                 store_squadron(data)
             saved = save_snapshot(data)
             history = load_history(tag)
@@ -2572,7 +2688,7 @@ class MainWindow(Adw.ApplicationWindow):
             data = cached_squadron(tag)
             fresh = data is None
             if fresh:
-                data = fetch_squadron(tag)
+                data = fetch_squadron(tag, self.cfg)
                 store_squadron(data)
             GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
