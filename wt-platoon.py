@@ -407,6 +407,20 @@ CREATE TABLE IF NOT EXISTS member_stats (
 """
 
 
+def _write_snapshot(db: sqlite3.Connection, data: dict) -> None:
+    tag, day = data["tag"].lower(), data["fetched_at"][:10]
+    db.execute("DELETE FROM snapshots WHERE tag = ? AND day = ?", (tag, day))
+    snapshot_id = db.execute(
+        "INSERT INTO snapshots (tag, day, fetched_at) VALUES (?, ?, ?)",
+        (tag, day, data["fetched_at"]),
+    ).lastrowid
+    db.executemany(
+        "INSERT OR REPLACE INTO member_stats VALUES (?, ?, ?, ?, ?, ?)",
+        [(snapshot_id, m["name"], m["rank"], m["personal_rating"],
+          m["activity"], m["joined"]) for m in data["members"]],
+    )
+
+
 def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
     """Store a fetched squadron, replacing an earlier one of the same day (UTC).
 
@@ -415,24 +429,115 @@ def save_snapshot(data: dict, path: Path = HISTORY_DB) -> bool:
     """
     if not is_complete(data):
         return False
-    members = data["members"]
-    tag, day = data["tag"].lower(), data["fetched_at"][:10]
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as db:
         db.execute("PRAGMA foreign_keys = ON")
         db.executescript(HISTORY_SCHEMA)
         with db:  # one transaction
-            db.execute("DELETE FROM snapshots WHERE tag = ? AND day = ?", (tag, day))
-            snapshot_id = db.execute(
-                "INSERT INTO snapshots (tag, day, fetched_at) VALUES (?, ?, ?)",
-                (tag, day, data["fetched_at"]),
-            ).lastrowid
-            db.executemany(
-                "INSERT OR REPLACE INTO member_stats VALUES (?, ?, ?, ?, ?, ?)",
-                [(snapshot_id, m["name"], m["rank"], m["personal_rating"],
-                  m["activity"], m["joined"]) for m in members],
-            )
+            _write_snapshot(db, data)
     return True
+
+
+HISTORY_BACKUP_FORMAT = "wt-platoon-history"
+HISTORY_BACKUP_VERSION = 1
+
+
+def _backup_member(value: dict) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError
+    name, rank = value["name"], value["rank"]
+    joined = value["joined"]
+    rating, activity = value["personal_rating"], value["activity"]
+    if (not isinstance(name, str) or not name.strip() or rank not in RANKS
+            or not isinstance(joined, str) or not DATE_RE.fullmatch(joined)
+            or any(v is not None and (not isinstance(v, int) or isinstance(v, bool))
+                   for v in (rating, activity))):
+        raise ValueError
+    return {"name": name, "rank": rank, "personal_rating": rating,
+            "activity": activity, "joined": joined}
+
+
+def _backup_entries(payload: dict) -> list[dict]:
+    if (not isinstance(payload, dict)
+            or payload.get("format") != HISTORY_BACKUP_FORMAT
+            or payload.get("version") != HISTORY_BACKUP_VERSION):
+        raise ValueError
+    snapshots = payload["snapshots"]
+    if not isinstance(snapshots, list) or not snapshots:
+        raise ValueError
+    entries, seen = [], set()
+    for item in snapshots:
+        if not isinstance(item, dict):
+            raise ValueError
+        tag, day = item["tag"], item["day"]
+        fetched, members, count = item["fetched_at"], item["members"], item["members_count"]
+        if not isinstance(tag, str) or not tag.strip() or not isinstance(members, list):
+            raise ValueError
+        day = dt.date.fromisoformat(day).isoformat()
+        dt.datetime.fromisoformat(fetched)
+        if (fetched[:10] != day or not isinstance(count, int) or isinstance(count, bool)
+                or count != len(members)):
+            raise ValueError
+        tag = tag.strip().lower()
+        if (tag, day) in seen:
+            raise ValueError
+        entries.append({"tag": tag, "fetched_at": fetched, "members_count": count,
+                        "members": [_backup_member(member) for member in members]})
+        seen.add((tag, day))
+    return entries
+
+
+def export_history(destination: Path, path: Path = HISTORY_DB) -> Path:
+    path, destination = Path(path), Path(destination)
+    if path.resolve() == destination.resolve():
+        raise ValueError(tr("Refusing to overwrite the history database."))
+    if not path.exists():
+        raise ValueError(tr("No history to export."))
+    snapshots = []
+    with closing(sqlite3.connect(path)) as db:
+        rows = db.execute(
+            "SELECT id, tag, day, fetched_at FROM snapshots ORDER BY tag, day"
+        ).fetchall()
+        for snapshot_id, tag, day, fetched_at in rows:
+            members = db.execute(
+                "SELECT name, rank, personal_rating, activity, joined FROM member_stats "
+                "WHERE snapshot_id = ? ORDER BY name", (snapshot_id,)
+            ).fetchall()
+            snapshots.append({
+                "tag": tag, "day": day, "fetched_at": fetched_at,
+                "members_count": len(members),
+                "members": [
+                    {"name": name, "rank": rank, "personal_rating": rating,
+                     "activity": activity, "joined": joined}
+                    for name, rank, rating, activity, joined in members
+                ],
+            })
+    if not snapshots:
+        raise ValueError(tr("No history to export."))
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps({
+        "format": HISTORY_BACKUP_FORMAT,
+        "version": HISTORY_BACKUP_VERSION,
+        "snapshots": snapshots,
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    return destination
+
+
+def import_history(source: Path, path: Path = HISTORY_DB) -> int:
+    source, path = Path(source), Path(path)
+    try:
+        payload = json.loads(source.read_text(encoding="utf-8"))
+        entries = _backup_entries(payload)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        raise ValueError(tr("Invalid history backup.")) from None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA foreign_keys = ON")
+        db.executescript(HISTORY_SCHEMA)
+        with db:
+            for entry in entries:
+                _write_snapshot(db, entry)
+    return len(entries)
 
 
 def load_history(tag: str, path: Path = HISTORY_DB) -> list[tuple]:
@@ -1671,11 +1776,21 @@ class MainWindow(Adw.ApplicationWindow):
         inactive_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.on_export_inactive())
         )
+        export_history_action = Gtk.Button(label=tr("Export history"))
+        export_history_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_export_history())
+        )
+        import_history_action = Gtk.Button(label=tr("Import history"))
+        import_history_action.connect(
+            "clicked", lambda *_: (popover.popdown(), self.on_import_history())
+        )
         about_action = Gtk.Button(label=tr("About WT-Platoon"))
         about_action.connect(
             "clicked", lambda *_: (popover.popdown(), self.show_about())
         )
         prefs_box.append(inactive_action)
+        prefs_box.append(export_history_action)
+        prefs_box.append(import_history_action)
         prefs_box.append(discord_action)
         prefs_box.append(prefs_action)
         prefs_box.append(about_action)
@@ -2420,6 +2535,44 @@ class MainWindow(Adw.ApplicationWindow):
                     m["personal_rating"], m["activity"], m["joined"],
                 ])
         self.show_toast(tr("CSV exported: {path}", path=out))
+
+    def on_export_history(self, *args):
+        dialog = Gtk.FileDialog()
+        dialog.set_title(tr("Export history"))
+        dialog.set_initial_name(f"wt-platoon-history-{dt.date.today():%Y-%m-%d}.json")
+        dialog.save(self, None, self._on_history_export_dialog)
+
+    def _on_history_export_dialog(self, dialog, result):
+        try:
+            file = dialog.save_finish(result)
+            destination = file.get_path() if file else None
+            if not destination:
+                return
+            out = export_history(Path(destination))
+            self.show_toast(tr("History exported: {path}", path=out))
+        except (GLib.Error, OSError, ValueError, sqlite3.Error) as exc:
+            self.show_toast(tr("Could not export history: {error}", error=exc))
+
+    def on_import_history(self, *args):
+        dialog = Gtk.FileDialog()
+        dialog.set_title(tr("Import history"))
+        dialog.open(self, None, self._on_history_import_dialog)
+
+    def _on_history_import_dialog(self, dialog, result):
+        try:
+            file = dialog.open_finish(result)
+            source = file.get_path() if file else None
+            if not source:
+                return
+            count = import_history(Path(source))
+            self._reload_history()
+            if self.data:
+                self.render_members(self.search.get_text().lower())
+                self.render_overview()
+                self.render_history()
+            self.show_toast(tr("History imported: {count}", count=count))
+        except (GLib.Error, OSError, ValueError, sqlite3.Error) as exc:
+            self.show_toast(tr("Could not import history: {error}", error=exc))
 
     # ---- rendering -------------------------------------------------------- #
 

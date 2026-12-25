@@ -550,6 +550,40 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(cached.call_count, 2)
         self.assertEqual(save.call_count, 2)
 
+    def test_history_backup_round_trip(self):
+        first = {"tag": "PIXTO", "fetched_at": "2026-12-03T10:00:00+00:00",
+                 "members_count": 2, "members": [member("Alice", 100), member("Bob", 0)]}
+        second = {"tag": "OTHER", "fetched_at": "2026-12-04T10:00:00+00:00",
+                  "members_count": 1, "members": [member("Carol", 50)]}
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "history.db"
+            backup = Path(tmp) / "backup.json"
+            restored = Path(tmp) / "restored.db"
+            self.assertTrue(self.app.save_snapshot(first, db))
+            self.assertTrue(self.app.save_snapshot(second, db))
+            self.assertEqual(self.app.export_history(backup, db), backup)
+            with self.assertRaises(ValueError):
+                self.app.export_history(db, db)
+            payload = json.loads(backup.read_text(encoding="utf-8"))
+            self.assertEqual(set(payload), {"format", "version", "snapshots"})
+            self.assertEqual(len(payload["snapshots"]), 2)
+            self.assertEqual(self.app.import_history(backup, restored), 2)
+            self.assertEqual(self.app.load_history("PIXTO".lower(), restored),
+                             self.app.load_history("PIXTO", db))
+            self.assertEqual(self.app.load_history("other", restored),
+                             self.app.load_history("OTHER", db))
+
+    def test_history_backup_rejects_invalid_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "invalid.json"
+            db = Path(tmp) / "history.db"
+            source.write_text(json.dumps({"format": "wrong"}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.app.import_history(source, db)
+            self.assertFalse(db.exists())
+            with self.assertRaises(ValueError):
+                self.app.export_history(Path(tmp) / "empty.json", db)
+
     def test_discord_url_must_be_a_webhook(self):
         with self.assertRaises(ValueError):
             self.app.send_discord("https://example.com/api/webhooks/1/a", {})

@@ -1020,3 +1020,69 @@ CATALOG["ru"].update({
     "Public tags used to fetch data from warthunder.com.":
         "Публичные теги для получения данных с warthunder.com.",
 })
+
+CATALOG["fr"].update({
+    "No history to export.": "Aucun historique à exporter.",
+    "Invalid history backup.": "Sauvegarde d’historique invalide.",
+    "Export history": "Exporter l’historique",
+    "Import history": "Importer l’historique",
+    "History exported: {path}": "Historique exporté : {path}",
+    "Could not export history: {error}": "Impossible d’exporter l’historique : {error}",
+    "History imported: {count}": "Historique importé : {count}",
+    "Could not import history: {error}": "Impossible d’importer l’historique : {error}",
+})
+
+CATALOG["es"].update({
+    "No history to export.": "No hay historial que exportar.",
+    "Invalid history backup.": "Copia de seguridad del historial no válida.",
+    "Export history": "Exportar historial",
+    "Import history": "Importar historial",
+    "History exported: {path}": "Historial exportado: {path}",
+    "Could not export history: {error}": "No se pudo exportar el historial: {error}",
+    "History imported: {count}": "Historial importado: {count}",
+    "Could not import history: {error}": "No se pudo importar el historial: {error}",
+})
+
+CATALOG["it"].update({
+    "No history to export.": "Nessuna cronologia da esportare.",
+    "Invalid history backup.": "Backup della cronologia non valido.",
+    "Export history": "Esporta cronologia",
+    "Import history": "Importa cronologia",
+    "History exported: {path}": "Cronologia esportata: {path}",
+    "Could not export history: {error}": "Impossibile esportare la cronologia: {error}",
+    "History imported: {count}": "Cronologia importata: {count}",
+    "Could not import history: {error}": "Impossibile importare la cronologia: {error}",
+})
+
+CATALOG["de"].update({
+    "No history to export.": "Keine Historie zu exportieren.",
+    "Invalid history backup.": "Ungültige Historie-Sicherung.",
+    "Export history": "Historie exportieren",
+    "Import history": "Historie importieren",
+    "History exported: {path}": "Historie exportiert: {path}",
+    "Could not export history: {error}": "Historie konnte nicht exportiert werden: {error}",
+    "History imported: {count}": "Historie importiert: {count}",
+    "Could not import history: {error}": "Historie konnte nicht importiert werden: {error}",
+})
+
+CATALOG["ru"].update({
+    "No history to export.": "Нет истории для экспорта.",
+    "Invalid history backup.": "Недействительная резервная копия истории.",
+    "Export history": "Экспорт истории",
+    "Import history": "Импорт истории",
+    "History exported: {path}": "История экспортирована: {path}",
+    "Could not export history: {error}": "Не удалось экспортировать историю: {error}",
+    "History imported: {count}": "История импортирована: {count}",
+    "Could not import history: {error}": "Не удалось импортировать историю: {error}",
+})
+
+CATALOG["fr"].update({"Refusing to overwrite the history database.":
+                      "Refus d’écraser la base d’historique."})
+CATALOG["es"].update({"Refusing to overwrite the history database.":
+                      "No se puede sobrescribir la base de datos del historial."})
+CATALOG["it"].update({"Refusing to overwrite the history database.":
+                      "Impossibile sovrascrivere il database della cronologia."})
+CATALOG["de"].update({"Refusing to overwrite the history database.":
+                      "Die Historie-Datenbank wird nicht überschrieben."})
+CATALOG["ru"].update({"Refusing to overwrite the history database.":
+                      "Отказ перезаписать базу данных истории."})
