@@ -11,6 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - Season report export with participation, regularity, roster changes and final ranking.
 - Season calendar export (`.ics`) with weekly reminders.
 - Private local recruitment notes per member, never sent to Discord.
+- Keyboard shortcuts for refresh and CSV export, with improved button tooltips.
 
 ## [1.4.0] - 2026-12-23
 

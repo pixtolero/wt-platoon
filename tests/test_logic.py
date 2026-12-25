@@ -550,6 +550,16 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(cached.call_count, 2)
         self.assertEqual(save.call_count, 2)
 
+    def test_keyboard_shortcuts(self):
+        gdk = types.SimpleNamespace(
+            ModifierType=types.SimpleNamespace(CONTROL_MASK=1), KEY_r=114, KEY_e=101
+        )
+        with patch.object(self.app, "Gdk", gdk):
+            self.assertEqual(self.app.keyboard_action(114, 1), "refresh")
+            self.assertEqual(self.app.keyboard_action(101, 1), "export")
+            self.assertIsNone(self.app.keyboard_action(114, 0))
+            self.assertIsNone(self.app.keyboard_action(999, 1))
+
     def test_member_notes_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "notes.db"

@@ -53,6 +53,8 @@ that are too old.
     cd wt-platoon
     python wt-platoon.py
 
+Keyboard shortcuts: `Ctrl+R` refreshes all configured squadrons and `Ctrl+E` exports the current members to CSV.
+
 ## Install
 
 ### Packages

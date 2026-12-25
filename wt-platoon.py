@@ -1943,6 +1943,9 @@ class MainWindow(Adw.ApplicationWindow):
         self._updating_squadron_pick = False
         self.rank_filter: str | None = None   # active rank chip filter
         self.set_default_size(960, 720)
+        keys = Gtk.EventControllerKey.new()
+        keys.connect("key-pressed", self._on_key_pressed)
+        self.add_controller(keys)
 
         css = Gtk.CssProvider()
         css.load_from_string(STYLE_CSS)
@@ -1971,11 +1974,16 @@ class MainWindow(Adw.ApplicationWindow):
         )
 
         header = Adw.HeaderBar(title_widget=switcher)
-        btn_refresh = Gtk.Button(icon_name="view-refresh-symbolic", tooltip_text=tr("Refresh"))
+        btn_refresh = Gtk.Button(
+            icon_name="view-refresh-symbolic", tooltip_text=tr("Refresh") + " (Ctrl+R)"
+        )
         btn_refresh.connect("clicked", self.on_refresh)
-        btn_csv = Gtk.Button(icon_name="document-save-symbolic", tooltip_text=tr("Export CSV"))
+        btn_csv = Gtk.Button(
+            icon_name="document-save-symbolic", tooltip_text=tr("Export CSV") + " (Ctrl+E)"
+        )
         btn_csv.connect("clicked", self.on_export_csv)
         btn_prefs = Gtk.MenuButton(icon_name="open-menu-symbolic")
+        btn_prefs.set_tooltip_text(tr("Preferences…"))
         popover = Gtk.PopoverMenu()
         prefs_box = Gtk.Box(
             orientation=Gtk.Orientation.VERTICAL, margin_top=6,
@@ -2035,6 +2043,7 @@ class MainWindow(Adw.ApplicationWindow):
         toolbar.add_top_bar(header)
 
         self.search = Gtk.SearchEntry(placeholder_text=tr("Filter members…"))
+        self.search.set_tooltip_text(tr("Filter members…"))
         self.search.connect("search-changed", self.on_search_changed)
 
         # rank colour legend (clickable: filters the member list by rank)
@@ -2368,6 +2377,16 @@ class MainWindow(Adw.ApplicationWindow):
         self.render_members(self.search.get_text().lower())
 
     # ---- actions ---------------------------------------------------------- #
+
+    def _on_key_pressed(self, _controller, keyval, _keycode, state):
+        action = keyboard_action(keyval, state)
+        if action == "refresh":
+            self.on_refresh()
+            return True
+        if action == "export":
+            self.on_export_csv()
+            return True
+        return False
 
     def refresh_squadron_picker(self):
         tags = squadron_tags(self.cfg)
@@ -3331,6 +3350,16 @@ def sort_members(members: list[dict], sort_by: str, reverse: bool) -> list[dict]
     _, key, descending = SORT_OPTIONS.get(sort_by, SORT_OPTIONS["rating"])
     by_name = sorted(members, key=lambda m: m["name"].casefold())
     return sorted(by_name, key=key, reverse=descending != reverse)
+
+
+def keyboard_action(keyval: int, state: int) -> str | None:
+    if not state & Gdk.ModifierType.CONTROL_MASK:
+        return None
+    if keyval == Gdk.KEY_r:
+        return "refresh"
+    if keyval == Gdk.KEY_e:
+        return "export"
+    return None
 
 
 # --------------------------------------------------------------------------- #
