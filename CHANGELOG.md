@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-25
+
 ### Added
 - Optional WTVector squadron dashboard with clan rating, battles, wins, win rate, players and clan rank.
 - Optional WTVector SQB calendar with timestamped weeks, EU/US sessions and timed `.ics` events; existing forum and GitHub sources remain the fallback.
@@ -112,7 +114,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/pixtolero/wt-platoon/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/pixtolero/wt-platoon/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/pixtolero/wt-platoon/compare/v1.3.1...v1.3.2
