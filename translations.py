@@ -1179,3 +1179,89 @@ CATALOG["ru"].update({
     "Save note": "Сохранить заметку",
     "Note saved.": "Заметка сохранена.",
 })
+
+CATALOG["fr"].update({
+    "Uses public WTVector data for the squadron dashboard, records and calendar. No API key is required; web sources remain the fallback.":
+        "Utilise les données publiques WTVector pour le tableau de bord de l’escadron, les records et le calendrier. Aucune clé API n’est requise ; les sources web restent disponibles en secours.",
+    "WTVector (optional)": "WTVector (facultatif)",
+    "Use WTVector public data": "Utiliser les données publiques WTVector",
+    "Dashboard, public records and timestamped SQB sessions.":
+        "Tableau de bord, records publics et sessions SQB horodatées.",
+    "Clan leaderboard": "Classement des clans",
+    "Records": "Records",
+    "Battles": "Batailles",
+    "Wins": "Victoires",
+    "Win rate": "Taux de victoire",
+    "From WTVector · updated {date}": "Source WTVector · mis à jour le {date}",
+    "Sessions": "Sessions",
+    "Could not load WTVector data: {error}":
+        "Impossible de charger les données WTVector : {error}",
+})
+CATALOG["es"].update({
+    "Uses public WTVector data for the squadron dashboard, records and calendar. No API key is required; web sources remain the fallback.":
+        "Usa datos públicos de WTVector para el panel del escuadrón, los récords y el calendario. No se requiere ninguna clave API; las fuentes web siguen siendo la alternativa.",
+    "WTVector (optional)": "WTVector (opcional)",
+    "Use WTVector public data": "Usar datos públicos de WTVector",
+    "Dashboard, public records and timestamped SQB sessions.":
+        "Panel, récords públicos y sesiones de SQB con fecha y hora.",
+    "Clan leaderboard": "Clasificación de clanes",
+    "Records": "Récords",
+    "Battles": "Batallas",
+    "Wins": "Victorias",
+    "Win rate": "Tasa de victorias",
+    "From WTVector · updated {date}": "Fuente WTVector · actualizada el {date}",
+    "Sessions": "Sesiones",
+    "Could not load WTVector data: {error}":
+        "No se pudieron cargar los datos de WTVector: {error}",
+})
+CATALOG["it"].update({
+    "Uses public WTVector data for the squadron dashboard, records and calendar. No API key is required; web sources remain the fallback.":
+        "Usa i dati pubblici di WTVector per la dashboard dello squadrone, i record e il calendario. Non serve alcuna chiave API; le fonti web restano disponibili come alternativa.",
+    "WTVector (optional)": "WTVector (facoltativo)",
+    "Use WTVector public data": "Usa i dati pubblici di WTVector",
+    "Dashboard, public records and timestamped SQB sessions.":
+        "Dashboard, record pubblici e sessioni SQB con data e ora.",
+    "Clan leaderboard": "Classifica delle clan",
+    "Records": "Record",
+    "Battles": "Battaglie",
+    "Wins": "Vittorie",
+    "Win rate": "Tasso di vittorie",
+    "From WTVector · updated {date}": "Fonte WTVector · aggiornato il {date}",
+    "Sessions": "Sessioni",
+    "Could not load WTVector data: {error}":
+        "Impossibile caricare i dati di WTVector: {error}",
+})
+CATALOG["de"].update({
+    "Uses public WTVector data for the squadron dashboard, records and calendar. No API key is required; web sources remain the fallback.":
+        "Verwendet öffentliche WTVector-Daten für das Squadron-Dashboard, Records und den Kalender. Kein API-Schlüssel erforderlich; Webressourcen bleiben als Fallback verfügbar.",
+    "WTVector (optional)": "WTVector (optional)",
+    "Use WTVector public data": "Öffentliche WTVector-Daten verwenden",
+    "Dashboard, public records and timestamped SQB sessions.":
+        "Dashboard, öffentliche Records und zeitgestempelte SQB-Sessions.",
+    "Clan leaderboard": "Clanklassement",
+    "Records": "Records",
+    "Battles": "Gefechte",
+    "Wins": "Siege",
+    "Win rate": "Siegesquote",
+    "From WTVector · updated {date}": "Quelle WTVector · aktualisiert am {date}",
+    "Sessions": "Sessions",
+    "Could not load WTVector data: {error}":
+        "WTVector-Daten konnten nicht geladen werden: {error}",
+})
+CATALOG["ru"].update({
+    "Uses public WTVector data for the squadron dashboard, records and calendar. No API key is required; web sources remain the fallback.":
+        "Использует открытые данные WTVector для панели эскадрона, рекордов и календаря. Ключ API не требуется; веб-источники остаются запасными.",
+    "WTVector (optional)": "WTVector (необязательно)",
+    "Use WTVector public data": "Использовать открытые данные WTVector",
+    "Dashboard, public records and timestamped SQB sessions.":
+        "Панель, открытые рекорды и сеансы SQB с датой и временем.",
+    "Clan leaderboard": "Рейтинг кланов",
+    "Records": "Рекорды",
+    "Battles": "Бои",
+    "Wins": "Победы",
+    "Win rate": "Процент побед",
+    "From WTVector · updated {date}": "Источник WTVector · обновлено {date}",
+    "Sessions": "Сеансы",
+    "Could not load WTVector data: {error}":
+        "Не удалось загрузить данные WTVector: {error}",
+})

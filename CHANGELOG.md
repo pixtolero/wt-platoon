@@ -5,6 +5,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Added
+- Optional WTVector squadron dashboard with clan rating, battles, wins, win rate, players and clan rank.
+- Optional WTVector SQB calendar with timestamped weeks, EU/US sessions and timed `.ics` events; existing forum and GitHub sources remain the fallback.
+- Public WTVector clan leaderboard and player record boards, with player names kept out of Discord messages.
+- Aggregate WTVector clan statistics in automatic Discord summaries and in explicitly exported season reports.
+- WTVector integration is disabled by default and requires no API key.
+
 ## [1.5.0] - 2026-12-25
 
 ### Added

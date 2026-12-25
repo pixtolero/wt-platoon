@@ -6,6 +6,9 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - Multiple squadrons with an active selector and independent history
 - Squadron overview and rating histogram
 - Squadron Battles season schedule and ranking of the participants by clan rating
+- Optional WTVector dashboard with clan statistics, public clan leaderboards and player records
+- Optional timestamped WTVector SQB calendar, including sessions and timed calendar exports
+- Enriched Discord summaries and season reports with public aggregate WTVector clan data
 - CSV export (to your home directory)
 - History: arrivals, departures, activity curves and inactivity alerts
 - JSON backup and restore of history; configuration and Discord webhooks are never exported
@@ -99,7 +102,7 @@ a day.
 
 ## Languages
 
-English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. `translations.py` and `tray.py` must sit next to `wt-platoon.py`.
+English, French, Spanish, Italian, German and Russian. The language follows your system by default; change it in Preferences → Language (restart required). Translations live in `translations.py`; improvements are welcome. `translations.py`, `tray.py` and `wtvector.py` must sit next to `wt-platoon.py`.
 
 ## Season dates
 
@@ -118,10 +121,17 @@ The schedule comes from the War Thunder forum. When the forum is unavailable or 
 
 The values above are examples. Dates are `YYYY-MM-DD`, weeks are numbered automatically, and `weeks` may be left empty.
 
+## Optional WTVector data
+
+Preferences → **WTVector (optional)** enables public data from `wtv.spectra.select` for the squadron dashboard, clan and player leaderboards, and the SQB calendar. It is **off by default** and needs no API key. When enabled, WTVector weeks and EU/US sessions keep their timestamps, and calendar exports use timed events. If WTVector is unavailable, the existing War Thunder forum and GitHub schedule remain the fallback.
+
+WTVector is an unofficial third-party source. Responses are cached in memory for five minutes, and a failed request never prevents the squadron from loading. Discord summaries include only aggregate clan statistics; public player names in record boards are not added to Discord messages. The season report JSON can include the public WTVector clan and record data when it is exported explicitly.
+
 ## Data and privacy
 
 The app reads public pages on warthunder.com, forum.warthunder.com
-(and the season file on raw.githubusercontent.com if needed). At startup it also
+(and the season file on raw.githubusercontent.com if needed). With WTVector enabled, it
+also reads the public `wtv.spectra.select` endpoints described above. At startup it also
 asks api.github.com for the latest release, to tell you about updates (you can turn this
 off in Preferences; nothing is installed automatically). Settings are kept in `~/.config/wt-platoon`, cache in `~/.cache/wt-platoon`.
 
