@@ -56,6 +56,7 @@ SQUADRON_CACHE = CACHE_DIR / "squadron.json"
 REFRESH_COOLDOWN = 300  # seconds: no new request while the data is this recent
 HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+NOTES_DB = DATA_HOME / "notes.db"
 AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
                   / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
@@ -405,6 +406,49 @@ CREATE TABLE IF NOT EXISTS member_stats (
     PRIMARY KEY (snapshot_id, name)
 );
 """
+
+
+NOTES_SCHEMA = """
+CREATE TABLE IF NOT EXISTS member_notes (
+    tag TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (tag, name)
+);
+"""
+
+
+def load_notes(tag: str, path: Path = NOTES_DB) -> dict:
+    path = Path(path)
+    if not path.exists():
+        return {}
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(NOTES_SCHEMA)
+        rows = db.execute(
+            "SELECT name, status, note, updated_at FROM member_notes WHERE tag = ?",
+            (tag.lower(),),
+        ).fetchall()
+    return {name: {"status": status, "note": note, "updated_at": updated}
+            for name, status, note, updated in rows}
+
+
+def save_note(tag: str, name: str, status: str = "", note: str = "",
+              path: Path = NOTES_DB) -> None:
+    if not isinstance(tag, str) or not tag.strip() or not isinstance(name, str) or not name.strip():
+        raise ValueError("Squadron and member are required.")
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    updated = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript(NOTES_SCHEMA)
+        with db:
+            db.execute(
+                "INSERT OR REPLACE INTO member_notes (tag, name, status, note, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (tag.lower(), name, status.strip(), note.strip(), updated),
+            )
 
 
 def _write_snapshot(db: sqlite3.Connection, data: dict) -> None:
@@ -1839,6 +1883,47 @@ class SettingsDialog(Adw.PreferencesWindow):
             self.app_window.apply_background()
 
 
+class NoteDialog(Adw.Dialog):
+    def __init__(self, app_window: "MainWindow", member: dict):
+        super().__init__()
+        self.app_window = app_window
+        self.member = member
+        self.tag = app_window.data["tag"]
+        existing = app_window.notes.get(member["name"], {})
+        self.set_title(tr("Recruitment notes"))
+        self.set_follows_content_size(True)
+        self.status_row = Adw.EntryRow(title=tr("Status"))
+        self.status_row.set_text(existing.get("status", ""))
+        self.note_row = Adw.EntryRow(title=tr("Private note"))
+        self.note_row.set_text(existing.get("note", ""))
+        group = Adw.PreferencesGroup()
+        group.add(self.status_row)
+        group.add(self.note_row)
+        save = Gtk.Button(label=tr("Save note"))
+        save.set_css_classes(["pill", "suggested-action"])
+        save.set_halign(Gtk.Align.CENTER)
+        save.connect("clicked", self._on_save)
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=12,
+            margin_top=18, margin_bottom=18, margin_start=18, margin_end=18,
+        )
+        box.append(group)
+        box.append(save)
+        self.set_child(box)
+
+    def _on_save(self, *args):
+        try:
+            save_note(self.tag, self.member["name"], self.status_row.get_text(),
+                      self.note_row.get_text())
+        except (OSError, sqlite3.Error, ValueError) as exc:
+            self.app_window.show_toast(str(exc))
+            return
+        self.app_window._reload_notes()
+        self.app_window.render_members(self.app_window.search.get_text().lower())
+        self.app_window.show_toast(tr("Note saved."))
+        self.force_close()
+
+
 # --------------------------------------------------------------------------- #
 # Main window                                                                 #
 # --------------------------------------------------------------------------- #
@@ -1851,6 +1936,7 @@ class MainWindow(Adw.ApplicationWindow):
         repair_autostart(self.cfg)
         self.data = None
         self._data_by_tag = {}
+        self.notes = {}
         self.schedule = None
         self._failures = {}
         self._last_failure = {}
@@ -2313,6 +2399,9 @@ class MainWindow(Adw.ApplicationWindow):
         self.refresh_squadron_picker()
         self.on_tag_changed()
 
+    def on_edit_note(self, _button, member):
+        NoteDialog(self, member).present(self)
+
     def show_welcome(self):
         WelcomeDialog(self).present(self)
         return GLib.SOURCE_REMOVE
@@ -2422,6 +2511,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._failures.pop(key, None)
         self._last_failure.pop(key, None)
         self.data = self._data_by_tag.get(key)
+        self._reload_notes()
         self._reload_history()
         self.refresh_squadron_picker()
         if self.data:
@@ -2527,6 +2617,7 @@ class MainWindow(Adw.ApplicationWindow):
         self._last_failure.pop(key, None)
         self.banner.set_revealed(False)
         self.data = data
+        self._reload_notes()
         note = ""
         try:
             if fresh and not save_snapshot(data):
@@ -2862,6 +2953,10 @@ class MainWindow(Adw.ApplicationWindow):
             icon = Gtk.Image.new_from_icon_name("eye-open-negative-filled-symbolic")
             icon.set_tooltip_text(tr("At or below rating threshold"))
             row.add_suffix(icon)
+        note_button = Gtk.Button(icon_name="document-edit-symbolic")
+        note_button.set_tooltip_text(tr("Recruitment notes"))
+        note_button.connect("clicked", self.on_edit_note, m)
+        row.add_suffix(note_button)
         return row
 
     # ---- overview -----------------------------------------------------------#
@@ -3029,6 +3124,9 @@ class MainWindow(Adw.ApplicationWindow):
             return []
         name = item.get_string()
         return [(d, (m.get(name) or {}).get("activity")) for d, m in self.history]
+
+    def _reload_notes(self):
+        self.notes = load_notes(self.data["tag"]) if self.data else {}
 
     def _reload_history(self):
         """Read the history of the shown squadron into self.history."""

@@ -1148,3 +1148,34 @@ CATALOG["ru"].update({
     "Could not export season calendar: {error}":
         "Не удалось экспортировать календарь сезона: {error}",
 })
+
+CATALOG["fr"].update({
+    "Recruitment notes": "Notes de recrutement",
+    "Private note": "Note privée",
+    "Save note": "Enregistrer la note",
+    "Note saved.": "Note enregistrée.",
+})
+CATALOG["es"].update({
+    "Recruitment notes": "Notas de reclutamiento",
+    "Private note": "Nota privada",
+    "Save note": "Guardar nota",
+    "Note saved.": "Nota guardada.",
+})
+CATALOG["it"].update({
+    "Recruitment notes": "Note di reclutamento",
+    "Private note": "Nota privata",
+    "Save note": "Salva nota",
+    "Note saved.": "Nota salvata.",
+})
+CATALOG["de"].update({
+    "Recruitment notes": "Rekrutierungsnotizen",
+    "Private note": "Private Notiz",
+    "Save note": "Notiz speichern",
+    "Note saved.": "Notiz gespeichert.",
+})
+CATALOG["ru"].update({
+    "Recruitment notes": "Заметки о вербовке",
+    "Private note": "Личная заметка",
+    "Save note": "Сохранить заметку",
+    "Note saved.": "Заметка сохранена.",
+})

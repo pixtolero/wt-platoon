@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 - JSON history backup and restore, without configuration or Discord webhooks.
 - Season report export with participation, regularity, roster changes and final ranking.
 - Season calendar export (`.ics`) with weekly reminders.
+- Private local recruitment notes per member, never sent to Discord.
 
 ## [1.4.0] - 2026-12-23
 

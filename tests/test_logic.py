@@ -550,6 +550,28 @@ class LogicTests(unittest.TestCase):
         self.assertEqual(cached.call_count, 2)
         self.assertEqual(save.call_count, 2)
 
+    def test_member_notes_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "notes.db"
+            self.assertEqual(self.app.load_notes("T", path), {})
+            self.app.save_note("T", "Alice", "candidate", "Call Friday", path)
+            self.app.save_note("T", "Bob", "invited", "", path)
+            self.app.save_note("OTHER", "Alice", "other", "Other squadron", path)
+            notes = self.app.load_notes("t", path)
+            self.assertEqual(set(notes), {"Alice", "Bob"})
+            self.assertEqual(notes["Alice"]["status"], "candidate")
+            self.assertEqual(notes["Alice"]["note"], "Call Friday")
+            self.app.save_note("T", "Alice", "confirmed", "Updated", path)
+            self.assertEqual(self.app.load_notes("T", path)["Alice"]["status"], "confirmed")
+            self.assertEqual(self.app.load_notes("OTHER", path)["Alice"]["note"],
+                             "Other squadron")
+        data = {"name": "Example", "tag": "T", "members_count": 1,
+                "fetched_at": "2026-12-03T10:00:00+00:00",
+                "members": [member("Alice", 10)]}
+        payload = self.app.build_discord_payload(data, names=True)
+        self.assertNotIn("Call Friday", str(payload))
+        self.assertNotIn("Updated", str(payload))
+
     def test_season_calendar_ics(self):
         schedule = {
             "title": "Season, Schedule; Test",
