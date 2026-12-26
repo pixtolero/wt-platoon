@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Fixed
+- A slow or unreachable WTVector no longer delays the member list.
+- Recruitment notes are stored in the `wt-platoon` data folder; existing notes are moved there.
+
 ## [1.6.0] - 2026-12-25
 
 ### Added

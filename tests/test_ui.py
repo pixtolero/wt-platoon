@@ -1,4 +1,5 @@
 """Smoke tests for GTK callbacks using the existing lightweight GTK stubs."""
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -66,6 +67,45 @@ class UiTests(unittest.TestCase):
         dialog.app_window._reload_notes.assert_called_once_with()
         dialog.app_window.render_members.assert_called_once_with("")
         dialog.force_close.assert_called_once_with()
+
+    def test_members_are_shown_before_wtvector_is_asked(self):
+        window = self.window()
+        window.cfg = {"wtvector_enabled": True}
+        window.wtvector_client = MagicMock()
+        data = {"tag": "T"}
+        calls = []
+        with patch.object(self.app, "cached_squadron", return_value=data), \
+                patch.object(self.app.GLib, "idle_add",
+                             side_effect=lambda f, *a: calls.append(f.__name__)), \
+                patch.object(self.app, "enrich_with_wtvector",
+                             side_effect=lambda *a: calls.append("wtvector") or data):
+            window._fetch_worker("T")
+        self.assertEqual(calls, ["_on_data", "wtvector", "_on_wtvector"])
+
+    def test_wtvector_result_is_added_to_the_shown_squadron(self):
+        window = self.window()
+        window.cfg = {"squadron_tag": "T"}
+        window._data_by_tag = {"t": {"tag": "T", "members": []}}
+        window.render_wtvector = MagicMock()
+        window._on_wtvector({"tag": "T", "wtvector": {"clan": None}})
+        self.assertEqual(window.data["wtvector"], {"clan": None})
+        window.render_wtvector.assert_called_once_with()
+
+    def test_notes_are_moved_to_the_app_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / "notes.db", Path(tmp) / "wt-platoon" / "notes.db"
+            self.app.save_note("T", "Alice", "candidate", "ok", path=old)
+            self.app.migrate_notes(old, new)
+            self.assertFalse(old.exists())
+            self.assertEqual(self.app.load_notes("T", new)["Alice"]["note"], "ok")
+
+    def test_foreign_notes_database_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp) / "notes.db", Path(tmp) / "wt-platoon" / "notes.db"
+            old.write_bytes(b"")
+            self.app.migrate_notes(old, new)
+            self.assertTrue(old.exists())
+            self.assertFalse(new.exists())
 
     def test_keyboard_callback(self):
         window = self.window()
