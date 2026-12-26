@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-26
+
 ### Fixed
 - A slow or unreachable WTVector no longer delays the member list.
 - Recruitment notes are stored in the `wt-platoon` data folder; existing notes are moved there.
@@ -119,7 +121,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/pixtolero/wt-platoon/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/pixtolero/wt-platoon/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/pixtolero/wt-platoon/compare/v1.3.2...v1.4.0
