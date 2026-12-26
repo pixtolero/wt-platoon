@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-26
+
 ### Fixed
 - Ignore stale WTVector responses when squadron refreshes overlap.
 
@@ -124,7 +126,8 @@ First versioned release.
 - `install.sh` (with `--uninstall`), desktop entry and icon.
 - `--version` flag.
 
-[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/pixtolero/wt-platoon/compare/v1.6.2...HEAD
+[1.6.2]: https://github.com/pixtolero/wt-platoon/compare/v1.6.1...v1.6.2
 [1.6.1]: https://github.com/pixtolero/wt-platoon/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/pixtolero/wt-platoon/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/pixtolero/wt-platoon/compare/v1.4.0...v1.5.0
