@@ -50,20 +50,29 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango  # noqa: E402
 
 APP_ID = "io.github.pixtolero.WTPlatoon"
 APP_NAME = "WT-Platoon"
-CONFIG_DIR = Path.home() / ".config" / "wt-platoon"
+IN_FLATPAK = Path("/.flatpak-info").exists()
+
+
+def user_dir(variable: str, default: str, flatpak: bool = IN_FLATPAK) -> Path:
+    """Base folder for the app files. The Flatpak sandbox only keeps what is
+    under the XDG variables; elsewhere the historical path is unchanged."""
+    return Path((flatpak and os.environ.get(variable)) or Path.home() / default)
+
+
+CONFIG_DIR = user_dir("XDG_CONFIG_HOME", ".config") / "wt-platoon"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-CACHE_DIR = Path.home() / ".cache" / "wt-platoon"
+CACHE_DIR = user_dir("XDG_CACHE_HOME", ".cache") / "wt-platoon"
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
 SQUADRON_CACHE = CACHE_DIR / "squadron.json"
 REFRESH_COOLDOWN = 300  # seconds: no new request while the data is this recent
-HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
+HISTORY_DB = user_dir("XDG_DATA_HOME", ".local/share") / "wt-platoon" / "history.db"
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
-NOTES_DB = DATA_HOME / "notes.db"
+NOTES_DB = DATA_HOME / "wt-platoon" / "notes.db"
+LEGACY_NOTES_DB = DATA_HOME / "notes.db"  # where 1.5.0 and 1.6.0 wrote them
 AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
                   / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
 BACKGROUND_TICK = 600  # seconds between checks of the age of the data
-IN_FLATPAK = Path("/.flatpak-info").exists()
 REPO_URL = "https://github.com/pixtolero/wt-platoon"
 LATEST_RELEASE_URL = "https://api.github.com/repos/pixtolero/wt-platoon/releases/latest"
 UA = {
@@ -421,6 +430,22 @@ CREATE TABLE IF NOT EXISTS member_notes (
     PRIMARY KEY (tag, name)
 );
 """
+
+
+def migrate_notes(old: Path = LEGACY_NOTES_DB, new: Path = NOTES_DB) -> None:
+    """Move the notes of 1.5.0/1.6.0 into the app folder. A "notes.db" without
+    our table belongs to something else and is left alone."""
+    if new.exists() or not old.exists():
+        return
+    try:
+        with closing(sqlite3.connect(old)) as db:
+            ours = db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                              "AND name = 'member_notes'").fetchone()
+        if ours:
+            new.parent.mkdir(parents=True, exist_ok=True)
+            old.rename(new)
+    except (OSError, sqlite3.Error) as exc:
+        print(f"Could not move the recruitment notes: {exc}")
 
 
 def load_notes(tag: str, path: Path = NOTES_DB) -> dict:
@@ -923,6 +948,15 @@ def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
         })
     report.sort(key=lambda r: (-r["days"], r["name"].casefold()))
     return report
+
+
+def export_dir() -> Path:
+    """Where CSV files go: the home folder, or Downloads in the Flatpak sandbox,
+    which cannot write to the rest of it."""
+    if not IN_FLATPAK:
+        return Path.home()
+    downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+    return Path(downloads or Path.home() / "Downloads")
 
 
 def csv_safe(value):
@@ -2084,6 +2118,7 @@ class MainWindow(Adw.ApplicationWindow):
         self.cfg = load_config()
         set_language(self.cfg["language"])  # before any widget text is built
         repair_autostart(self.cfg)
+        migrate_notes()
         self.data = None
         self._data_by_tag = {}
         self.wtvector_client = WTVectorClient()
@@ -2766,12 +2801,18 @@ class MainWindow(Adw.ApplicationWindow):
             if fresh:
                 data = fetch_squadron(tag)
                 store_squadron(data)
-            data = enrich_with_wtvector(data, self.cfg, self.wtvector_client)
-            GLib.idle_add(self._on_data, data, fresh, background)
         except Exception as exc:
             GLib.idle_add(self._on_error, str(exc), tag)
+            return
+        # members first: WTVector can be slow and must not hold them back
+        GLib.idle_add(self._on_data, data, fresh, background)
+        if self.cfg.get("wtvector_enabled"):
+            enriched = enrich_with_wtvector(data, self.cfg, self.wtvector_client)
+            GLib.idle_add(self._on_wtvector, enriched)
 
     def _summary_worker(self, data: dict, history: list):
+        # waits here, off the interface: the summary includes the clan figures
+        data = enrich_with_wtvector(data, self.cfg, self.wtvector_client)
         for send, message in (
             (send_daily_if_due, tr("Daily summary sent to Discord.")),
             (send_weekly_if_due, tr("Weekly summary sent to Discord.")),
@@ -2823,6 +2864,10 @@ class MainWindow(Adw.ApplicationWindow):
         if data["tag"].casefold() not in configured:
             return GLib.SOURCE_REMOVE
         key = data["tag"].lower()
+        previous = self._data_by_tag.get(key) or {}
+        if self.cfg.get("wtvector_enabled") and "wtvector" in previous:
+            # keep the figures on screen until the new ones arrive
+            data = {**data, "wtvector": previous["wtvector"]}
         self._data_by_tag[key] = data
         if not self._is_current(data["tag"]):
             if fresh:
@@ -2861,6 +2906,18 @@ class MainWindow(Adw.ApplicationWindow):
                 data["fetched_at"])
             self.show_toast(tr("Already up to date (updated {minutes} min ago).",
                                minutes=int(age.total_seconds() // 60)))
+        return GLib.SOURCE_REMOVE
+
+    def _on_wtvector(self, enriched: dict):
+        key = enriched["tag"].lower()
+        data = self._data_by_tag.get(key)
+        if data is None or "wtvector" not in enriched:
+            return GLib.SOURCE_REMOVE
+        data = {**data, "wtvector": enriched["wtvector"]}
+        self._data_by_tag[key] = data
+        if self._is_current(data["tag"]):
+            self.data = data
+            self.render_wtvector()
         return GLib.SOURCE_REMOVE
 
     def _on_error(self, message: str, tag: str):
@@ -2948,7 +3005,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not report:
             self.show_toast(tr("No inactive member to export."))
             return
-        out = Path.home() / (
+        out = export_dir() / (
             f"squadron_{self.data['tag']}_inactive_{dt.date.today():%Y%m%d}.csv")
         with out.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.writer(fh)
@@ -2967,7 +3024,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not self.data:
             self.show_toast(tr("Nothing to export yet."))
             return
-        out = Path.home() / (
+        out = export_dir() / (
             f"squadron_{self.data['tag']}_{dt.date.today():%Y%m%d}.csv"
         )
         with out.open("w", newline="", encoding="utf-8") as fh:

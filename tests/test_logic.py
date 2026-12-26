@@ -333,6 +333,13 @@ class LogicTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run(None, None)
 
+    def test_flatpak_keeps_files_in_the_xdg_folders(self):
+        with patch.dict(os.environ, {"XDG_DATA_HOME": "/sandbox/data"}):
+            self.assertEqual(self.app.user_dir("XDG_DATA_HOME", ".local/share", True),
+                             Path("/sandbox/data"))
+            self.assertEqual(self.app.user_dir("XDG_DATA_HOME", ".local/share", False),
+                             Path.home() / ".local/share")
+
     def test_launch_command_uses_the_package_wrapper(self):
         with patch.dict(os.environ, {"WT_PLATOON_LAUNCHER": "/nix/x/bin/wt-platoon"}), \
                 patch.object(self.app.shutil, "which", return_value=None):
