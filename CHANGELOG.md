@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 ### Fixed
 - A slow or unreachable WTVector no longer delays the member list.
 - Recruitment notes are stored in the `wt-platoon` data folder; existing notes are moved there.
+- Flatpak: settings, history and cache are now kept between restarts; CSV files are written to Downloads.
 
 ## [1.6.0] - 2026-12-25
 

@@ -6,6 +6,7 @@ command: wt-platoon
 finish-args:
   - --share=network                          # War Thunder API pages, forum
   - --share=ipc
+  - --filesystem=xdg-download                # CSV exports
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri

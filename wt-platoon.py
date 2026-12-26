@@ -50,13 +50,22 @@ from gi.repository import Gtk, Adw, GLib, Gio, Gdk, Pango  # noqa: E402
 
 APP_ID = "io.github.pixtolero.WTPlatoon"
 APP_NAME = "WT-Platoon"
-CONFIG_DIR = Path.home() / ".config" / "wt-platoon"
+IN_FLATPAK = Path("/.flatpak-info").exists()
+
+
+def user_dir(variable: str, default: str, flatpak: bool = IN_FLATPAK) -> Path:
+    """Base folder for the app files. The Flatpak sandbox only keeps what is
+    under the XDG variables; elsewhere the historical path is unchanged."""
+    return Path((flatpak and os.environ.get(variable)) or Path.home() / default)
+
+
+CONFIG_DIR = user_dir("XDG_CONFIG_HOME", ".config") / "wt-platoon"
 CONFIG_FILE = CONFIG_DIR / "config.json"
-CACHE_DIR = Path.home() / ".cache" / "wt-platoon"
+CACHE_DIR = user_dir("XDG_CACHE_HOME", ".cache") / "wt-platoon"
 DEBUG_HTML = CACHE_DIR / "last_fetch.html"
 SQUADRON_CACHE = CACHE_DIR / "squadron.json"
 REFRESH_COOLDOWN = 300  # seconds: no new request while the data is this recent
-HISTORY_DB = Path.home() / ".local" / "share" / "wt-platoon" / "history.db"
+HISTORY_DB = user_dir("XDG_DATA_HOME", ".local/share") / "wt-platoon" / "history.db"
 DATA_HOME = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
 NOTES_DB = DATA_HOME / "wt-platoon" / "notes.db"
 LEGACY_NOTES_DB = DATA_HOME / "notes.db"  # where 1.5.0 and 1.6.0 wrote them
@@ -64,7 +73,6 @@ AUTOSTART_FILE = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".conf
                   / "autostart" / "io.github.pixtolero.WTPlatoon.desktop")
 TRAY_ICON = "io.github.pixtolero.WTPlatoon-symbolic"
 BACKGROUND_TICK = 600  # seconds between checks of the age of the data
-IN_FLATPAK = Path("/.flatpak-info").exists()
 REPO_URL = "https://github.com/pixtolero/wt-platoon"
 LATEST_RELEASE_URL = "https://api.github.com/repos/pixtolero/wt-platoon/releases/latest"
 UA = {
@@ -940,6 +948,15 @@ def inactivity_report(members: list, history: list, limit: int) -> list[dict]:
         })
     report.sort(key=lambda r: (-r["days"], r["name"].casefold()))
     return report
+
+
+def export_dir() -> Path:
+    """Where CSV files go: the home folder, or Downloads in the Flatpak sandbox,
+    which cannot write to the rest of it."""
+    if not IN_FLATPAK:
+        return Path.home()
+    downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+    return Path(downloads or Path.home() / "Downloads")
 
 
 def csv_safe(value):
@@ -2988,7 +3005,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not report:
             self.show_toast(tr("No inactive member to export."))
             return
-        out = Path.home() / (
+        out = export_dir() / (
             f"squadron_{self.data['tag']}_inactive_{dt.date.today():%Y%m%d}.csv")
         with out.open("w", newline="", encoding="utf-8") as fh:
             writer = csv.writer(fh)
@@ -3007,7 +3024,7 @@ class MainWindow(Adw.ApplicationWindow):
         if not self.data:
             self.show_toast(tr("Nothing to export yet."))
             return
-        out = Path.home() / (
+        out = export_dir() / (
             f"squadron_{self.data['tag']}_{dt.date.today():%Y%m%d}.csv"
         )
         with out.open("w", newline="", encoding="utf-8") as fh:

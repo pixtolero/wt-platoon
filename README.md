@@ -9,7 +9,7 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 - Optional WTVector dashboard with clan statistics, public clan leaderboards and player records
 - Optional timestamped WTVector SQB calendar, including sessions and timed calendar exports
 - Enriched Discord summaries and season reports with public aggregate WTVector clan data
-- CSV export (to your home directory)
+- CSV export (to your home directory; Downloads with the Flatpak)
 - History: arrivals, departures, activity curves and inactivity alerts
 - JSON backup and restore of history; configuration and Discord webhooks are never exported
 - Season report export with participation, regularity, roster changes and final ranking
