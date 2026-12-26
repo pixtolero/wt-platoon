@@ -1,5 +1,6 @@
 """Smoke tests for GTK callbacks using the existing lightweight GTK stubs."""
 import tempfile
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -23,6 +24,8 @@ class UiTests(unittest.TestCase):
         window = self.app.MainWindow.__new__(self.app.MainWindow)
         window.show_toast = MagicMock()
         window.data = None
+        window._wtvector_generation = {}
+        window._wtvector_generation_lock = threading.Lock()
         window._reload_history = MagicMock()
         return window
 
@@ -81,6 +84,7 @@ class UiTests(unittest.TestCase):
                              side_effect=lambda *a: calls.append("wtvector") or data):
             window._fetch_worker("T")
         self.assertEqual(calls, ["_on_data", "wtvector", "_on_wtvector"])
+        self.assertEqual(window._wtvector_generation["t"], 1)
 
     def test_wtvector_result_is_added_to_the_shown_squadron(self):
         window = self.window()
@@ -90,6 +94,20 @@ class UiTests(unittest.TestCase):
         window._on_wtvector({"tag": "T", "wtvector": {"clan": None}})
         self.assertEqual(window.data["wtvector"], {"clan": None})
         window.render_wtvector.assert_called_once_with()
+
+    def test_stale_wtvector_result_is_ignored(self):
+        window = self.window()
+        window.cfg = {"squadron_tag": "T"}
+        window._data_by_tag = {"t": {"tag": "T", "members": []}}
+        window.render_wtvector = MagicMock()
+        window._wtvector_generation["t"] = 2
+        window._on_wtvector(
+            {"tag": "T", "wtvector": {"clan": {"tag": "OLD"}}}, 1)
+        self.assertNotIn("wtvector", window._data_by_tag["t"])
+        window.render_wtvector.assert_not_called()
+        window._on_wtvector(
+            {"tag": "T", "wtvector": {"clan": {"tag": "NEW"}}}, 2)
+        self.assertEqual(window.data["wtvector"]["clan"]["tag"], "NEW")
 
     def test_notes_are_moved_to_the_app_folder(self):
         with tempfile.TemporaryDirectory() as tmp:

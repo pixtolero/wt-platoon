@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Fixed
+- Ignore stale WTVector responses when squadron refreshes overlap.
+
 ## [1.6.1] - 2026-12-26
 
 ### Fixed

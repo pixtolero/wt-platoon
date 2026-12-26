@@ -2122,6 +2122,8 @@ class MainWindow(Adw.ApplicationWindow):
         self.data = None
         self._data_by_tag = {}
         self.wtvector_client = WTVectorClient()
+        self._wtvector_generation = {}
+        self._wtvector_generation_lock = threading.Lock()
         self.notes = {}
         self.schedule = None
         self._failures = {}
@@ -2795,6 +2797,10 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _fetch_worker(self, tag: str, background: bool = False):
+        key = tag.lower()
+        with self._wtvector_generation_lock:
+            generation = self._wtvector_generation.get(key, 0) + 1
+            self._wtvector_generation[key] = generation
         try:
             data = cached_squadron(tag)
             fresh = data is None
@@ -2808,7 +2814,7 @@ class MainWindow(Adw.ApplicationWindow):
         GLib.idle_add(self._on_data, data, fresh, background)
         if self.cfg.get("wtvector_enabled"):
             enriched = enrich_with_wtvector(data, self.cfg, self.wtvector_client)
-            GLib.idle_add(self._on_wtvector, enriched)
+            GLib.idle_add(self._on_wtvector, enriched, generation)
 
     def _summary_worker(self, data: dict, history: list):
         # waits here, off the interface: the summary includes the clan figures
@@ -2908,8 +2914,13 @@ class MainWindow(Adw.ApplicationWindow):
                                minutes=int(age.total_seconds() // 60)))
         return GLib.SOURCE_REMOVE
 
-    def _on_wtvector(self, enriched: dict):
+    def _on_wtvector(self, enriched: dict, generation: int | None = None):
         key = enriched["tag"].lower()
+        if generation is not None:
+            with self._wtvector_generation_lock:
+                current = self._wtvector_generation.get(key)
+            if generation != current:
+                return GLib.SOURCE_REMOVE
         data = self._data_by_tag.get(key)
         if data is None or "wtvector" not in enriched:
             return GLib.SOURCE_REMOVE
