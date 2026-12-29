@@ -1,4 +1,5 @@
 """Smoke tests for GTK callbacks using the existing lightweight GTK stubs."""
+import datetime as dt
 import tempfile
 import threading
 import types
@@ -124,6 +125,67 @@ class UiTests(unittest.TestCase):
             self.app.migrate_notes(old, new)
             self.assertTrue(old.exists())
             self.assertFalse(new.exists())
+
+    def csv_window(self):
+        self.app.set_language("en")
+        window = self.window()
+        window.data = {"tag": "TEST", "members": [
+            {"name": "Alice", "rank": "Private", "personal_rating": 10,
+             "activity": 0, "joined": "01.02.2025"}]}
+        window.history = [
+            (dt.date(2026, 12, 1), {"Alice": {"activity": 0}}),
+            (dt.date(2026, 12, 2), {"Alice": {"activity": 0}}),
+        ]
+        window.cfg = {"inactive_days": 2}
+        window.rank_filter = None
+        window.search = MagicMock()
+        window.search.get_text.return_value = ""
+        return window
+
+    def test_csv_export_creates_a_missing_downloads_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "Downloads"
+            window = self.csv_window()
+            with patch.object(self.app, "export_dir", return_value=missing):
+                window.on_export_csv()
+            exported = list(missing.glob("squadron_TEST_*.csv"))
+            self.assertEqual(len(exported), 1)
+            self.assertEqual(
+                exported[0].read_text(encoding="utf-8").splitlines(),
+                ["name,rank,personal_rating,activity,joined",
+                 "Alice,Private,10,0,01.02.2025"])
+            window.show_toast.assert_called_once()
+            self.assertTrue(
+                window.show_toast.call_args.args[0].startswith("CSV exported: "))
+
+    def test_inactive_csv_export_creates_a_missing_downloads_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "nested" / "Downloads"
+            window = self.csv_window()
+            with patch.object(self.app, "export_dir", return_value=missing):
+                window.on_export_inactive()
+            exported = list(missing.glob("squadron_TEST_inactive_*.csv"))
+            self.assertEqual(len(exported), 1)
+            lines = exported[0].read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertTrue(lines[1].startswith("Alice,Private,2025-02-01,2,"))
+            window.show_toast.assert_called_once()
+            self.assertTrue(
+                window.show_toast.call_args.args[0].startswith("CSV exported: "))
+
+    def test_csv_export_reports_an_uncreatable_directory_without_raising(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "Downloads"
+            blocker.write_text("not a directory", encoding="utf-8")
+            for callback in ("on_export_csv", "on_export_inactive"):
+                with self.subTest(callback=callback):
+                    window = self.csv_window()
+                    with patch.object(self.app, "export_dir",
+                                      return_value=blocker):
+                        getattr(window, callback)()  # must not raise
+                    window.show_toast.assert_called_once()
+                    self.assertTrue(window.show_toast.call_args.args[0].startswith(
+                        "Could not export CSV: "))
 
     def test_keyboard_callback(self):
         window = self.window()

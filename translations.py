@@ -1265,3 +1265,19 @@ CATALOG["ru"].update({
     "Could not load WTVector data: {error}":
         "Не удалось загрузить данные WTVector: {error}",
 })
+
+CATALOG["fr"].update({
+    "Could not export CSV: {error}": "Impossible d’exporter le CSV : {error}",
+})
+CATALOG["es"].update({
+    "Could not export CSV: {error}": "No se pudo exportar el CSV: {error}",
+})
+CATALOG["it"].update({
+    "Could not export CSV: {error}": "Impossibile esportare il CSV: {error}",
+})
+CATALOG["de"].update({
+    "Could not export CSV: {error}": "CSV konnte nicht exportiert werden: {error}",
+})
+CATALOG["ru"].update({
+    "Could not export CSV: {error}": "Не удалось экспортировать CSV: {error}",
+})

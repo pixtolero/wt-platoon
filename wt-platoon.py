@@ -3016,38 +3016,51 @@ class MainWindow(Adw.ApplicationWindow):
         if not report:
             self.show_toast(tr("No inactive member to export."))
             return
-        out = export_dir() / (
-            f"squadron_{self.data['tag']}_inactive_{dt.date.today():%Y%m%d}.csv")
-        with out.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(["name", "rank", "joined", "days_inactive",
-                             "inactive_since", "last_active", "last_activity_points"])
-            for r in report:
-                writer.writerow([
-                    csv_safe(r["name"]), r["rank"], iso_date(r["joined"]), r["days"],
-                    r["since"].isoformat(),
-                    r["last_active"].isoformat() if r["last_active"] else "",
-                    r["last_points"] if r["last_points"] is not None else "",
-                ])
+        try:
+            directory = export_dir()
+            directory.mkdir(parents=True, exist_ok=True)
+            out = directory / (
+                f"squadron_{self.data['tag']}_inactive_{dt.date.today():%Y%m%d}.csv")
+            with out.open("w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(["name", "rank", "joined", "days_inactive",
+                                 "inactive_since", "last_active",
+                                 "last_activity_points"])
+                for r in report:
+                    writer.writerow([
+                        csv_safe(r["name"]), r["rank"], iso_date(r["joined"]),
+                        r["days"], r["since"].isoformat(),
+                        r["last_active"].isoformat() if r["last_active"] else "",
+                        r["last_points"] if r["last_points"] is not None else "",
+                    ])
+        except OSError as exc:
+            self.show_toast(tr("Could not export CSV: {error}", error=exc))
+            return
         self.show_toast(tr("CSV exported: {path}", path=out))
 
     def on_export_csv(self, *args):
         if not self.data:
             self.show_toast(tr("Nothing to export yet."))
             return
-        out = export_dir() / (
-            f"squadron_{self.data['tag']}_{dt.date.today():%Y%m%d}.csv"
-        )
-        with out.open("w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(
-                ["name", "rank", "personal_rating", "activity", "joined"]
+        try:
+            directory = export_dir()
+            directory.mkdir(parents=True, exist_ok=True)
+            out = directory / (
+                f"squadron_{self.data['tag']}_{dt.date.today():%Y%m%d}.csv"
             )
-            for m in self.data["members"]:
-                writer.writerow([
-                    csv_safe(m["name"]), m["rank"],
-                    m["personal_rating"], m["activity"], m["joined"],
-                ])
+            with out.open("w", newline="", encoding="utf-8") as fh:
+                writer = csv.writer(fh)
+                writer.writerow(
+                    ["name", "rank", "personal_rating", "activity", "joined"]
+                )
+                for m in self.data["members"]:
+                    writer.writerow([
+                        csv_safe(m["name"]), m["rank"],
+                        m["personal_rating"], m["activity"], m["joined"],
+                    ])
+        except OSError as exc:
+            self.show_toast(tr("Could not export CSV: {error}", error=exc))
+            return
         self.show_toast(tr("CSV exported: {path}", path=out))
 
     def on_export_season_calendar(self, *args):
