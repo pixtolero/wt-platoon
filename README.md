@@ -24,6 +24,10 @@ War Thunder squadron manager for Linux (GTK 4 / libadwaita).
 | ![Members](docs/screenshots/members.png) | ![Overview](docs/screenshots/overview.png) |
 | **History** | **Squadron Battles season** |
 | ![History](docs/screenshots/history.png) | ![SRE](docs/screenshots/sre.png) |
+| **WTVector (optional)** | |
+| ![WTVector](docs/screenshots/wtvector.png) | |
+
+WTVector is optional and disabled by default. Its screenshot uses fictional data.
 
 ## Requirements
 
