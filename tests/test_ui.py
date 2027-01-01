@@ -84,7 +84,8 @@ class UiTests(unittest.TestCase):
                 patch.object(self.app, "enrich_with_wtvector",
                              side_effect=lambda *a: calls.append("wtvector") or data):
             window._fetch_worker("T")
-        self.assertEqual(calls, ["_on_data", "wtvector", "_on_wtvector"])
+        self.assertEqual((calls[0], calls[-1]), ("_set_busy", "_set_busy"))
+        self.assertEqual(calls[1:-1], ["_on_data", "wtvector", "_on_wtvector"])
         self.assertEqual(window._wtvector_generation["t"], 1)
 
     def test_wtvector_result_is_added_to_the_shown_squadron(self):
@@ -186,6 +187,16 @@ class UiTests(unittest.TestCase):
                     window.show_toast.assert_called_once()
                     self.assertTrue(window.show_toast.call_args.args[0].startswith(
                         "Could not export CSV: "))
+
+    def test_spinner_stays_until_every_fetch_is_done(self):
+        window = self.window()
+        window._busy, window.spinner = 0, MagicMock()
+        window._set_busy(1)
+        window._set_busy(1)
+        window._set_busy(-1)
+        window.spinner.set_visible.assert_called_with(True)
+        window._set_busy(-1)
+        window.spinner.set_visible.assert_called_with(False)
 
     def test_keyboard_callback(self):
         window = self.window()

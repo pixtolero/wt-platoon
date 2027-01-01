@@ -2166,59 +2166,30 @@ class MainWindow(Adw.ApplicationWindow):
             icon_name="view-refresh-symbolic", tooltip_text=tr("Refresh") + " (Ctrl+R)"
         )
         btn_refresh.connect("clicked", self.on_refresh)
-        btn_csv = Gtk.Button(
-            icon_name="document-save-symbolic", tooltip_text=tr("Export CSV") + " (Ctrl+E)"
+        btn_export = Gtk.MenuButton(
+            icon_name="document-save-symbolic", tooltip_text=tr("Export") + " (Ctrl+E)"
         )
-        btn_csv.connect("clicked", self.on_export_csv)
+        btn_export.set_popover(self._menu_popover([
+            (tr("Members (CSV)"), self.on_export_csv),
+            (tr("Inactive members (CSV)"), self.on_export_inactive),
+            (tr("Season report (JSON)"), self.on_export_season_report),
+            (tr("Season calendar (.ics)"), self.on_export_season_calendar),
+            (tr("History backup (JSON)"), self.on_export_history),
+        ]))
         btn_prefs = Gtk.MenuButton(icon_name="open-menu-symbolic")
         btn_prefs.set_tooltip_text(tr("Preferences…"))
-        popover = Gtk.PopoverMenu()
-        prefs_box = Gtk.Box(
-            orientation=Gtk.Orientation.VERTICAL, margin_top=6,
-            margin_bottom=6, margin_start=6, margin_end=6,
-        )
-        prefs_action = Gtk.Button(label=tr("Preferences…"))
-        prefs_action.connect("clicked", lambda *_: self.open_settings())
-        discord_action = Gtk.Button(label=tr("Send stats to Discord"))
-        discord_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_send_discord())
-        )
-        inactive_action = Gtk.Button(label=tr("Export inactive members (CSV)"))
-        inactive_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_export_inactive())
-        )
-        export_history_action = Gtk.Button(label=tr("Export history"))
-        export_history_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_export_history())
-        )
-        import_history_action = Gtk.Button(label=tr("Import history"))
-        import_history_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_import_history())
-        )
-        season_report_action = Gtk.Button(label=tr("Export season report"))
-        season_report_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_export_season_report())
-        )
-        calendar_action = Gtk.Button(label=tr("Export season calendar"))
-        calendar_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.on_export_season_calendar())
-        )
-        about_action = Gtk.Button(label=tr("About WT-Platoon"))
-        about_action.connect(
-            "clicked", lambda *_: (popover.popdown(), self.show_about())
-        )
-        prefs_box.append(inactive_action)
-        prefs_box.append(export_history_action)
-        prefs_box.append(import_history_action)
-        prefs_box.append(season_report_action)
-        prefs_box.append(calendar_action)
-        prefs_box.append(discord_action)
-        prefs_box.append(prefs_action)
-        prefs_box.append(about_action)
-        popover.set_child(prefs_box)
-        btn_prefs.set_popover(popover)
+        btn_prefs.set_popover(self._menu_popover([
+            (tr("Import history"), self.on_import_history),
+            (tr("Send stats to Discord"), self.on_send_discord),
+            (tr("Preferences…"), self.open_settings),
+            (tr("About WT-Platoon"), self.show_about),
+        ]))
 
-        for b in (btn_refresh, btn_csv, btn_prefs):
+        # visible while something is being fetched
+        self._busy = 0
+        self.spinner = Gtk.Spinner(visible=False, tooltip_text=tr("Loading…"))
+
+        for b in (btn_refresh, btn_export, btn_prefs, self.spinner):
             header.pack_end(b)
 
         self.squadron_pick = Gtk.DropDown.new_from_strings([])
@@ -2332,7 +2303,7 @@ class MainWindow(Adw.ApplicationWindow):
         overview_scroll = Gtk.ScrolledWindow(child=overview_page, vexpand=True)
 
         # --- SRE page (SQB season schedule) ---------------------------------- #
-        self.sre_title = Gtk.Label(xalign=0.0)
+        self.sre_title = Gtk.Label(label=tr("Loading…"), xalign=0.0)
         self.sre_title.set_css_classes(["title-2"])
         self.sre_title.set_wrap(True)
         self.sre_title.set_xalign(0)
@@ -2605,6 +2576,27 @@ class MainWindow(Adw.ApplicationWindow):
 
     # ---- actions ---------------------------------------------------------- #
 
+    def _menu_popover(self, entries: list) -> "Gtk.Popover":
+        """A popover with one button per (label, action)."""
+        popover = Gtk.Popover()
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, margin_top=6,
+            margin_bottom=6, margin_start=6, margin_end=6,
+        )
+        for label, action in entries:
+            button = Gtk.Button(label=label)
+            button.connect("clicked", lambda _, run=action: (popover.popdown(), run()))
+            box.append(button)
+        popover.set_child(box)
+        return popover
+
+    def _set_busy(self, step: int):
+        """Count the fetches in progress (main thread only)."""
+        self._busy = max(self._busy + step, 0)
+        self.spinner.set_visible(self._busy > 0)
+        self.spinner.set_spinning(self._busy > 0)
+        return False
+
     def _on_key_pressed(self, _controller, keyval, _keycode, state):
         action = keyboard_action(keyval, state)
         if action == "refresh":
@@ -2797,6 +2789,13 @@ class MainWindow(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _fetch_worker(self, tag: str, background: bool = False):
+        GLib.idle_add(self._set_busy, 1)
+        try:
+            self._fetch_and_report(tag, background)
+        finally:
+            GLib.idle_add(self._set_busy, -1)
+
+    def _fetch_and_report(self, tag: str, background: bool):
         key = tag.lower()
         with self._wtvector_generation_lock:
             generation = self._wtvector_generation.get(key, 0) + 1
@@ -2844,6 +2843,7 @@ class MainWindow(Adw.ApplicationWindow):
         Gtk.UriLauncher.new(self.update_url).launch(self, None, None)
 
     def _fetch_schedule_worker(self):
+        GLib.idle_add(self._set_busy, 1)
         try:
             sched = fetch_season_schedule(
                 use_wtvector=self.cfg.get("wtvector_enabled", False),
@@ -2852,6 +2852,8 @@ class MainWindow(Adw.ApplicationWindow):
             GLib.idle_add(self._on_schedule, sched)
         except Exception as exc:
             GLib.idle_add(self._on_schedule_error, str(exc))
+        finally:
+            GLib.idle_add(self._set_busy, -1)
 
     def _record_background_data(self, data: dict):
         try:
@@ -3300,7 +3302,12 @@ class MainWindow(Adw.ApplicationWindow):
             self.wtv_status.set_text(tr("No data yet"))
             return
 
-        vector = self.data.get("wtvector") or {}
+        if "wtvector" not in self.data:  # asked for, not answered yet
+            self.wtv_title.set_text(self.data["tag"])
+            self.wtv_status.set_text(tr("Loading…"))
+            return
+
+        vector = self.data["wtvector"] or {}
         clan = vector.get("clan")
         self.wtv_title.set_text(clan["tag"] if clan else self.data["tag"])
         if vector.get("error"):

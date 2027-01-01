@@ -92,6 +92,13 @@ def tr(msgid: str, **fields) -> str:
 CATALOG: dict[str, dict[str, str]] = {}
 
 CATALOG["fr"] = {
+    "Export": "Exporter",
+    "Members (CSV)": "Membres (CSV)",
+    "Inactive members (CSV)": "Membres inactifs (CSV)",
+    "Season report (JSON)": "Bilan de saison (JSON)",
+    "Season calendar (.ics)": "Calendrier de saison (.ics)",
+    "History backup (JSON)": "Sauvegarde de l'historique (JSON)",
+    "Loading…": "Chargement…",
     "War Thunder forum and GitHub file unavailable.": "Forum War Thunder et fichier GitHub indisponibles.",
     "Season dates are out of date. New dates are announced on Discord.": "Les dates de saison sont périmées. Les nouvelles dates sont annoncées sur Discord.",
     "War Thunder forum unavailable: season dates come from GitHub.": "Forum War Thunder indisponible : les dates de saison viennent de GitHub.",
@@ -114,7 +121,6 @@ CATALOG["fr"] = {
     "Restart the app to apply the language.": "Relancez l'application pour appliquer la langue.",
     "Open settings": "Ouvrir les réglages",
     "Refresh": "Actualiser",
-    "Export CSV": "Exporter en CSV",
     "Preferences…": "Préférences…",
     "Send stats to Discord": "Envoyer les stats sur Discord",
     "Filter members…": "Filtrer les membres…",
@@ -206,6 +212,13 @@ CATALOG["fr"] = {
 }
 
 CATALOG["es"] = {
+    "Export": "Exportar",
+    "Members (CSV)": "Miembros (CSV)",
+    "Inactive members (CSV)": "Miembros inactivos (CSV)",
+    "Season report (JSON)": "Informe de temporada (JSON)",
+    "Season calendar (.ics)": "Calendario de temporada (.ics)",
+    "History backup (JSON)": "Copia del historial (JSON)",
+    "Loading…": "Cargando…",
     "War Thunder forum and GitHub file unavailable.": "Foro de War Thunder y archivo de GitHub no disponibles.",
     "Season dates are out of date. New dates are announced on Discord.": "Las fechas de la temporada están desactualizadas. Las nuevas se anuncian en Discord.",
     "War Thunder forum unavailable: season dates come from GitHub.": "Foro de War Thunder no disponible: las fechas de la temporada vienen de GitHub.",
@@ -228,7 +241,6 @@ CATALOG["es"] = {
     "Restart the app to apply the language.": "Reinicia la aplicación para aplicar el idioma.",
     "Open settings": "Abrir ajustes",
     "Refresh": "Actualizar",
-    "Export CSV": "Exportar a CSV",
     "Preferences…": "Preferencias…",
     "Send stats to Discord": "Enviar estadísticas a Discord",
     "Filter members…": "Filtrar miembros…",
@@ -320,6 +332,13 @@ CATALOG["es"] = {
 }
 
 CATALOG["it"] = {
+    "Export": "Esporta",
+    "Members (CSV)": "Membri (CSV)",
+    "Inactive members (CSV)": "Membri inattivi (CSV)",
+    "Season report (JSON)": "Resoconto della stagione (JSON)",
+    "Season calendar (.ics)": "Calendario della stagione (.ics)",
+    "History backup (JSON)": "Backup della cronologia (JSON)",
+    "Loading…": "Caricamento…",
     "War Thunder forum and GitHub file unavailable.": "Forum di War Thunder e file su GitHub non disponibili.",
     "Season dates are out of date. New dates are announced on Discord.": "Le date della stagione non sono aggiornate. Le nuove date vengono annunciate su Discord.",
     "War Thunder forum unavailable: season dates come from GitHub.": "Forum di War Thunder non disponibile: le date della stagione provengono da GitHub.",
@@ -342,7 +361,6 @@ CATALOG["it"] = {
     "Restart the app to apply the language.": "Riavvia l'applicazione per applicare la lingua.",
     "Open settings": "Apri le impostazioni",
     "Refresh": "Aggiorna",
-    "Export CSV": "Esporta in CSV",
     "Preferences…": "Preferenze…",
     "Send stats to Discord": "Invia statistiche a Discord",
     "Filter members…": "Filtra i membri…",
@@ -434,6 +452,13 @@ CATALOG["it"] = {
 }
 
 CATALOG["de"] = {
+    "Export": "Exportieren",
+    "Members (CSV)": "Mitglieder (CSV)",
+    "Inactive members (CSV)": "Inaktive Mitglieder (CSV)",
+    "Season report (JSON)": "Saisonbericht (JSON)",
+    "Season calendar (.ics)": "Saisonkalender (.ics)",
+    "History backup (JSON)": "Verlaufssicherung (JSON)",
+    "Loading…": "Wird geladen…",
     "War Thunder forum and GitHub file unavailable.": "War-Thunder-Forum und GitHub-Datei nicht verfügbar.",
     "Season dates are out of date. New dates are announced on Discord.": "Die Saisondaten sind veraltet. Neue Termine werden auf Discord angekündigt.",
     "War Thunder forum unavailable: season dates come from GitHub.": "War-Thunder-Forum nicht verfügbar: Die Saisondaten stammen von GitHub.",
@@ -456,7 +481,6 @@ CATALOG["de"] = {
     "Restart the app to apply the language.": "Starte die App neu, um die Sprache zu übernehmen.",
     "Open settings": "Einstellungen öffnen",
     "Refresh": "Aktualisieren",
-    "Export CSV": "Als CSV exportieren",
     "Preferences…": "Einstellungen…",
     "Send stats to Discord": "Statistik an Discord senden",
     "Filter members…": "Mitglieder filtern…",
@@ -548,6 +572,13 @@ CATALOG["de"] = {
 }
 
 CATALOG["ru"] = {
+    "Export": "Экспорт",
+    "Members (CSV)": "Участники (CSV)",
+    "Inactive members (CSV)": "Неактивные участники (CSV)",
+    "Season report (JSON)": "Отчёт о сезоне (JSON)",
+    "Season calendar (.ics)": "Календарь сезона (.ics)",
+    "History backup (JSON)": "Резервная копия истории (JSON)",
+    "Loading…": "Загрузка…",
     "War Thunder forum and GitHub file unavailable.": "Форум War Thunder и файл на GitHub недоступны.",
     "Season dates are out of date. New dates are announced on Discord.": "Даты сезона устарели. Новые даты объявляются в Discord.",
     "War Thunder forum unavailable: season dates come from GitHub.": "Форум War Thunder недоступен: даты сезона взяты с GitHub.",
@@ -570,7 +601,6 @@ CATALOG["ru"] = {
     "Restart the app to apply the language.": "Перезапустите приложение, чтобы применить язык.",
     "Open settings": "Открыть настройки",
     "Refresh": "Обновить",
-    "Export CSV": "Экспорт в CSV",
     "Preferences…": "Настройки…",
     "Send stats to Discord": "Отправить статистику в Discord",
     "Filter members…": "Фильтр участников…",
@@ -774,11 +804,11 @@ CATALOG["it"]['Already up to date (updated {minutes} min ago).'] = 'Già aggiorn
 CATALOG["de"]['Already up to date (updated {minutes} min ago).'] = 'Bereits aktuell (vor {minutes} Min. aktualisiert).'
 CATALOG["ru"]['Already up to date (updated {minutes} min ago).'] = 'Уже актуально (обновлено {minutes} мин. назад).'
 
-CATALOG["fr"].update({'Inactive for {days}+ days': 'Inactifs depuis {days}+ jours', 'Only members at zero activity for several recorded days': 'Uniquement les membres à zéro activité depuis plusieurs jours enregistrés', 'Export inactive members (CSV)': 'Exporter les inactifs (CSV)', 'No inactive member to export.': 'Aucun membre inactif à exporter.'})
-CATALOG["es"].update({'Inactive for {days}+ days': 'Inactivos desde hace {days}+ días', 'Only members at zero activity for several recorded days': 'Solo miembros con actividad cero durante varios días registrados', 'Export inactive members (CSV)': 'Exportar inactivos (CSV)', 'No inactive member to export.': 'No hay miembros inactivos que exportar.'})
-CATALOG["it"].update({'Inactive for {days}+ days': 'Inattivi da {days}+ giorni', 'Only members at zero activity for several recorded days': 'Solo i membri a zero attività da più giorni registrati', 'Export inactive members (CSV)': 'Esporta gli inattivi (CSV)', 'No inactive member to export.': 'Nessun membro inattivo da esportare.'})
-CATALOG["de"].update({'Inactive for {days}+ days': 'Inaktiv seit {days}+ Tagen', 'Only members at zero activity for several recorded days': 'Nur Mitglieder mit null Aktivität an mehreren aufgezeichneten Tagen', 'Export inactive members (CSV)': 'Inaktive exportieren (CSV)', 'No inactive member to export.': 'Keine inaktiven Mitglieder zum Exportieren.'})
-CATALOG["ru"].update({'Inactive for {days}+ days': 'Неактивны {days}+ дн.', 'Only members at zero activity for several recorded days': 'Только участники с нулевой активностью несколько записанных дней', 'Export inactive members (CSV)': 'Экспорт неактивных (CSV)', 'No inactive member to export.': 'Нет неактивных участников для экспорта.'})
+CATALOG["fr"].update({'Inactive for {days}+ days': 'Inactifs depuis {days}+ jours', 'Only members at zero activity for several recorded days': 'Uniquement les membres à zéro activité depuis plusieurs jours enregistrés', 'No inactive member to export.': 'Aucun membre inactif à exporter.'})
+CATALOG["es"].update({'Inactive for {days}+ days': 'Inactivos desde hace {days}+ días', 'Only members at zero activity for several recorded days': 'Solo miembros con actividad cero durante varios días registrados', 'No inactive member to export.': 'No hay miembros inactivos que exportar.'})
+CATALOG["it"].update({'Inactive for {days}+ days': 'Inattivi da {days}+ giorni', 'Only members at zero activity for several recorded days': 'Solo i membri a zero attività da più giorni registrati', 'No inactive member to export.': 'Nessun membro inattivo da esportare.'})
+CATALOG["de"].update({'Inactive for {days}+ days': 'Inaktiv seit {days}+ Tagen', 'Only members at zero activity for several recorded days': 'Nur Mitglieder mit null Aktivität an mehreren aufgezeichneten Tagen', 'No inactive member to export.': 'Keine inaktiven Mitglieder zum Exportieren.'})
+CATALOG["ru"].update({'Inactive for {days}+ days': 'Неактивны {days}+ дн.', 'Only members at zero activity for several recorded days': 'Только участники с нулевой активностью несколько записанных дней', 'No inactive member to export.': 'Нет неактивных участников для экспорта.'})
 
 CATALOG["fr"].update({'Weekly summary': 'Résumé hebdomadaire', 'Weekly summary since {date}': 'Résumé hebdomadaire depuis le {date}', 'Since {date}: arrivals {arrivals}, departures {departures}': 'Depuis le {date} : arrivées {arrivals}, départs {departures}', 'Since {date}: arrivals {arrivals}, departures {departures}, average activity {change}': 'Depuis le {date} : arrivées {arrivals}, départs {departures}, activité moyenne {change}', 'Sent automatically at most once every 7 days when the squadron is fetched, also in the background with “wt-platoon --snapshot”. Needs a webhook URL.': "Envoyé automatiquement au plus une fois tous les 7 jours lors de la récupération de l'escadron, aussi en arrière-plan avec « wt-platoon --snapshot ». Nécessite une URL de webhook.", 'Weekly summary sent to Discord.': 'Résumé hebdomadaire envoyé sur Discord.'})
 CATALOG["es"].update({'Weekly summary': 'Resumen semanal', 'Weekly summary since {date}': 'Resumen semanal desde el {date}', 'Since {date}: arrivals {arrivals}, departures {departures}': 'Desde el {date}: llegadas {arrivals}, salidas {departures}', 'Since {date}: arrivals {arrivals}, departures {departures}, average activity {change}': 'Desde el {date}: llegadas {arrivals}, salidas {departures}, actividad media {change}', 'Sent automatically at most once every 7 days when the squadron is fetched, also in the background with “wt-platoon --snapshot”. Needs a webhook URL.': 'Se envía automáticamente como máximo una vez cada 7 días al obtener el escuadrón, también en segundo plano con «wt-platoon --snapshot». Requiere una URL de webhook.', 'Weekly summary sent to Discord.': 'Resumen semanal enviado a Discord.'})
