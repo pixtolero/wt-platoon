@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Changed
+- All exports are grouped in one Export menu.
+- A spinner and “Loading…” texts show when data is being fetched.
+
 ## [1.6.2] - 2026-12-26
 
 ### Fixed
