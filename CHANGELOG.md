@@ -5,6 +5,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) — versioning:
 
 ## [Unreleased]
 
+### Fixed
+- CSV export creates the destination folder when it is missing.
+
 ### Changed
 - All exports are grouped in one Export menu.
 - A spinner and “Loading…” texts show when data is being fetched.
